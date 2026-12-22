@@ -2,6 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, ne } from 
 import { alias } from "drizzle-orm/pg-core";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
+import { readAiRecord, type AiRecord } from "@/lib/check/ai-state";
 import { formatDate, hasTheBall } from "@/lib/labels";
 import type {
   ApprovalRecord,
@@ -220,6 +221,8 @@ export type AssetDetail = {
   findings: FindingWithRule[];
   /** Null if the current version was never checked, as with an accepted fix. */
   latestCheckRun: CheckRun | null;
+  /** What happened with the AI on that run. */
+  latestAi: AiRecord | null;
   /** Newest first. The first entry holds the note or fix the submitter has to act on. */
   decisions: DecisionWithReviewer[];
   /** Set only while the ad is approved. */
@@ -247,7 +250,8 @@ export async function getAssetDetail(assetId: string): Promise<AssetDetail | nul
     getApprovalRecord(assetId),
   ]);
   if (!currentVersion) return null;
-  return { ...row, currentVersion, lastReviewedVersion, findings, latestCheckRun, decisions, approval };
+  const latestAi = latestCheckRun ? await readAiRecord(latestCheckRun) : null;
+  return { ...row, currentVersion, lastReviewedVersion, findings, latestCheckRun, latestAi, decisions, approval };
 }
 
 // Lists of assets

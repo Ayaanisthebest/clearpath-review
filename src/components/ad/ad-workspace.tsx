@@ -5,6 +5,7 @@ import { acceptFixAction, changeProductAction, leaveFindingAction, saveAction, t
 import { CheckNotice } from "@/components/findings/check-notice";
 import { FindingCard } from "@/components/findings/finding-card";
 import { PassedChecks, type PassedRule } from "@/components/findings/passed-checks";
+import type { AiState } from "@/lib/check/ai-state";
 import type { FindingCardData } from "@/components/findings/types";
 import { StatusBanner } from "@/components/layout/status-banner";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export type WorkspaceProps = {
   /** The product the words advertise, when the ad is filed under another. */
   productSwitch: Product | null;
   notFullyChecked: PassedRule[];
-  check: { status: CheckStatus; reason: string | null; ruleCount: number } | null;
+  check: { status: CheckStatus; ai: AiState | null; reason: string | null; ruleCount: number } | null;
   /** How many rules a new check would run. */
   ruleCount: number;
   fixedCount: number;
@@ -391,6 +392,7 @@ export function AdWorkspace(props: WorkspaceProps) {
           {state !== "approved" || props.check ? (
             <CheckNotice
               status={props.check?.status ?? null}
+              ai={props.check?.ai ?? null}
               reason={props.check?.reason ?? null}
               findingCount={unresolved.length}
               ruleCount={props.check?.ruleCount ?? 0}

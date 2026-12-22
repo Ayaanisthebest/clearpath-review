@@ -32,7 +32,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
   await expireApprovals();
   const detail = await getAssetDetail(id);
   if (!detail) notFound();
-  const { asset, currentVersion, latestCheckRun, decisions, approval } = detail;
+  const { asset, currentVersion, latestCheckRun, latestAi, decisions, approval } = detail;
   if (!canAccessAsset(user, asset)) {
     return <OtherPersonsAd owner={detail.submitter} redirectTo={`/ads/${id}`} />;
   }
@@ -130,6 +130,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                   latestCheckRun
                     ? {
                         status: latestCheckRun.status,
+                        ai: latestAi?.state ?? null,
                         reason: latestCheckRun.statusReason,
                         ruleCount: latestCheckRun.ruleIdsChecked.length,
                       }

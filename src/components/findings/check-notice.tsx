@@ -1,8 +1,10 @@
+import type { AiState } from "@/lib/check/ai-state";
 import type { CheckStatus } from "@/lib/types";
 
 /** Says what the check did and did not do. A check is never shown as an approval. */
 export function CheckNotice({
   status,
+  ai,
   reason,
   findingCount,
   ruleCount,
@@ -11,6 +13,8 @@ export function CheckNotice({
 }: {
   /** Null when this version was never checked. */
   status: CheckStatus | null;
+  /** Why the AI did not answer, when it did not. Null if that was not recorded. */
+  ai: AiState | null;
   reason: string | null;
   findingCount: number;
   ruleCount: number;
@@ -38,8 +42,8 @@ export function CheckNotice({
   }
   if (status === "ai_unavailable") {
     return (
-      <Box tone="medium" title="The AI check could not run. Code checks ran, and this ad will get a full human review.">
-        {reason}
+      <Box tone="medium" title={`${withoutAi(ai)} Code checks ran, and this ad will get a full human review.`}>
+        {ai === "failed" ? reason : null}
       </Box>
     );
   }
@@ -64,6 +68,13 @@ export function CheckNotice({
   );
 }
 
+function withoutAi(ai: AiState | null): string {
+  if (ai === "not_attempted") return "The AI check has not been run on this version.";
+  if (ai === "not_configured") return "The AI check is not set up on this server.";
+  if (ai === "failed") return "The AI check could not run.";
+  return "The AI has not checked this version.";
+}
+
 function Box({ tone, title, children }: { tone: "medium" | "neutral"; title: string; children: React.ReactNode }) {
   return (
     <div
@@ -74,7 +85,7 @@ function Box({ tone, title, children }: { tone: "medium" | "neutral"; title: str
       }
     >
       <p className="font-medium text-ink">{title}</p>
-      <p className="mt-1 text-sm text-ink">{children}</p>
+      {children ? <p className="mt-1 text-sm text-ink">{children}</p> : null}
     </div>
   );
 }

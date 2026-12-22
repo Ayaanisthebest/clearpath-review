@@ -45,7 +45,7 @@ export default async function ReviewPage({
   const detail = await getAssetDetail(id);
   if (!detail) notFound();
 
-  const { asset, submitter, partner, offer, currentVersion, latestCheckRun, decisions, approval } = detail;
+  const { asset, submitter, partner, offer, currentVersion, latestCheckRun, latestAi, decisions, approval } = detail;
   const reviewable = asset.state === "with_compliance" || asset.state === "needs_re_review";
   const [record, choices, comparison, next, events] = await Promise.all([
     partner ? getPartnerTrackRecord(partner.id) : null,
@@ -68,7 +68,7 @@ export default async function ReviewPage({
 
   const unread = reviewable && latestCheckRun !== null && !currentVersion.contentText.trim();
   const banner =
-    reviewable && latestCheckRun && !unread ? checkBanner(latestCheckRun, defaultProvider() !== null) : null;
+    reviewable && latestCheckRun && !unread ? checkBanner(latestCheckRun, latestAi, defaultProvider() !== null) : null;
   const warning = !reviewable
     ? null
     : !latestCheckRun

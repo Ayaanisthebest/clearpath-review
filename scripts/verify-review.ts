@@ -122,20 +122,20 @@ async function seedOfferChange() {
 
 /** The banner, quality and pace rules, without a server. */
 async function checkRules() {
-  const { checkBanner, ONLY_EXACT_CHECKS, AI_NOT_SET_UP } = await import("../src/components/review/check-banner");
+  const { checkBanner } = await import("../src/components/review/check-banner");
   const { computeProgress, findOfferChanges } = await import("../src/lib/reviewer-stats");
   const { paceWindow } = await import("../src/lib/metrics");
   const { getQueueLane } = await import("../src/lib/queries");
 
-  const banner = (statusReason: string) => checkBanner({ status: "ai_unavailable", statusReason }, false)!;
-  assert.equal(checkBanner({ status: "ok", statusReason: null }, true), null);
-  assert.equal(banner(ONLY_EXACT_CHECKS).kind, "not_attempted");
-  assert.equal(banner(AI_NOT_SET_UP).kind, "not_configured");
-  assert.equal(banner(AI_NOT_SET_UP).canRun, false);
-  assert.equal(banner("The AI service timed out.").kind, "failed");
-  // The recorded reasons are matched by their words, so the pipeline must still write them.
-  const pipeline = readFileSync("src/lib/check/run-check.ts", "utf8");
-  assert(pipeline.includes(ONLY_EXACT_CHECKS) && pipeline.includes(AI_NOT_SET_UP), "run-check reasons changed");
+  // The banner reads the recorded state, never the words of the reason.
+  const banner = (state: "not_attempted" | "not_configured" | "failed") =>
+    checkBanner({ status: "ai_unavailable", statusReason: "Any words." }, { state }, false)!;
+  assert.equal(checkBanner({ status: "ok", statusReason: null }, { state: "ran" }, true), null);
+  assert.equal(banner("not_attempted").kind, "not_attempted");
+  assert.equal(banner("not_configured").kind, "not_configured");
+  assert.equal(banner("not_configured").canRun, false);
+  assert.equal(banner("failed").kind, "failed");
+  assert.equal(checkBanner({ status: "ai_unavailable", statusReason: null }, null, true)!.kind, "unknown");
 
   // Without a successful AI check an ad is never fast-track.
   const clean = { state: "with_compliance", risk: "low", lastReviewedVersionId: null } as Parameters<typeof getQueueLane>[0];

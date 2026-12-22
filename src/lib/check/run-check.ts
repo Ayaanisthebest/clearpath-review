@@ -39,6 +39,7 @@ import {
   type AiProvider,
   type CallLimits,
 } from "./ai-check";
+import { readAiRecord, type AiRecord } from "./ai-state";
 import { needsAi, sentToAi } from "./checkers";
 import { DISGUISE_REASON, isCodeRule, runCodeRules } from "./code-rules";
 import { codeCheckFix, describeFinding, markCheckRunning } from "./fix-check";
@@ -158,7 +159,7 @@ async function cachedResult(key: string): Promise<{ result: CheckResult; model: 
 
 type AiOutcome =
   | { status: "ok" | "could_not_assess"; result: CheckResult; model: string; cached: boolean; key: string }
-  | { status: "ai_unavailable"; reason: string };
+  | { status: "ai_unavailable"; reason: string; state: "not_configured" | "failed" };
 
 async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
   const { asset, version, offer, rules, guidance } = data;
@@ -185,7 +186,9 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
     options.client === undefined
       ? defaultProvider()
       : options.client && anthropicProvider(options.client, modelFor("anthropic"));
-  if (!provider) return { status: "ai_unavailable", reason: "The AI check is not set up on this server." };
+  if (!provider) {
+    return { status: "ai_unavailable", state: "not_configured", reason: "The AI check is not set up on this server." };
+  }
 
   const key = cacheKey(data, input, provider);
   const done = (result: CheckResult, model: string, cached: boolean): AiOutcome => ({
@@ -200,14 +203,14 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
   if (hit) return done(hit.result, hit.model, true);
 
   const refused = await takeAiCheck(options.ip ?? (await visitorIp()));
-  if (refused) return { status: "ai_unavailable", reason: refused };
+  if (refused) return { status: "ai_unavailable", state: "failed", reason: refused };
 
   try {
     const { result, model } = await callAi(input, provider, options.limits);
     return done(result, model, false);
   } catch (error) {
     if (!(error instanceof AiUnavailableError)) throw error;
-    return { status: "ai_unavailable", reason: error.message };
+    return { status: "ai_unavailable", state: "failed", reason: error.message };
   }
 }
 
@@ -227,6 +230,8 @@ type Save = {
   checkedIds: string[];
   injectionSuspected: boolean;
   startedAt: number;
+  /** What happened with the AI. Null only when carried over from a run that did not record it. */
+  ai: AiRecord | null;
   detail: Record<string, unknown>;
   /** Set when the AI read a file on a version that had no typed text. */
   contentText?: string;
@@ -286,13 +291,20 @@ async function save(data: Loaded, input: Save): Promise<CheckRun> {
         summary:
           input.status === "ok"
             ? `Checked ${input.checkedIds.length} rules: ${count}`
-            : `${input.status === "ai_unavailable" ? "The AI check could not run" : "The AI could not assess this ad"}. Code checks: ${count}`,
-        detail: { checkRunId: run.id, status: input.status, findings: total, ...input.detail },
+            : `${withoutAi(input)}. Code checks: ${count}`,
+        detail: { checkRunId: run.id, status: input.status, findings: total, ai: input.ai, ...input.detail },
       },
       tx,
     );
     return updatedRun;
   });
+}
+
+function withoutAi({ status, ai }: Save): string {
+  if (status === "could_not_assess") return "The AI could not assess this ad";
+  if (ai?.state === "not_attempted") return "The AI check was not run";
+  if (ai?.state === "not_configured") return "The AI check is not set up";
+  return "The AI check could not run";
 }
 
 async function updateRisk(tx: Tx, asset: Asset, current: Finding[], input: Save) {
@@ -518,6 +530,7 @@ async function check(versionId: string, options: CheckOptions): Promise<CheckRun
     checkedIds,
     injectionSuspected: injected,
     startedAt,
+    ai: ai.status === "ai_unavailable" ? { state: ai.state, reason: ai.reason } : { state: "ran" },
     detail,
     contentText: fillText,
   });
@@ -537,6 +550,9 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     .orderBy(desc(t.checkRuns.createdAt))
     .limit(1);
 
+  // Nothing is asked of the AI here, so what the last run recorded still stands.
+  const ai: AiRecord | null = last ? await readAiRecord(last) : { state: "not_attempted" };
+
   const code = codeFindings(data, data.version.contentText);
   const candidates = finish(data, code, data.version.contentText);
   const allIds = data.rules.map((rule) => rule.id);
@@ -555,6 +571,7 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     checkedIds: allIds.filter((id) => (!isCodeRule(id) || codeRan.has(id)) && (!needsAi(id) || earlierAi.has(id))),
     injectionSuspected: code.some(isInjection) || (last?.injectionSuspected ?? false),
     startedAt,
+    ai,
     detail: { codeOnly: true },
   });
 }

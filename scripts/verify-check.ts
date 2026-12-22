@@ -26,6 +26,7 @@ async function main() {
   const q = await import("../src/lib/queries");
   const w = await import("../src/lib/workflow");
   const { runCheck, runCodeChecksOnly } = await import("../src/lib/check/run-check");
+  const { readAiRecord } = await import("../src/lib/check/ai-state");
   const { isCodeRule, runCodeRules } = await import("../src/lib/check/code-rules");
   const { ruleApplies } = await import("../src/lib/rules/select-rules");
   const { countPdfPages } = await import("../src/lib/check/input");
@@ -264,6 +265,7 @@ async function main() {
     const run = await runCheck(version.id);
     assert.equal(run.status, "ai_unavailable");
     assert.match(run.statusReason ?? "", /not set up/);
+    assert.equal((await readAiRecord(run))?.state, "not_configured");
     assert.deepEqual(await ruleIds(version.id), ["UDAAP-GUARANTEED"]);
     assert.equal((await q.getAssetDetail(asset.id))!.asset.risk, "high");
     assert(!run.passedRuleIds.includes("UDAAP-URGENCY"), "an AI rule can't pass without the AI");
@@ -489,6 +491,24 @@ async function main() {
   }
   ok("code-only re-check: flags the changed offer figure and clears it again");
 
+  // Code checks only on a version that never had a check
+  {
+    const made = await w.createAsset({
+      actorId: "u_maya",
+      title: "Never checked",
+      product: "personal_loan",
+      channel: "social",
+      audience: "All",
+      placement: "Feed",
+      launchDate: "2027-01-15",
+      contentText: "Personal loans from ClearPath. Never checked.",
+    });
+    const run = await runCodeChecksOnly(made.version.id);
+    assert.equal(run.status, "ai_unavailable");
+    assert.equal((await readAiRecord(run))?.state, "not_attempted");
+  }
+  ok("code-only re-check on an unchecked version records that the AI was not attempted");
+
   // Rate limit
   {
     process.env.AI_CHECKS_PER_IP_PER_HOUR = "1";
@@ -498,6 +518,7 @@ async function main() {
     const run = await runCheck(two.version.id, { ip: "z", client: fake({}) });
     assert.equal(run.status, "ai_unavailable");
     assert.match(run.statusReason ?? "", /hourly limit/);
+    assert.equal((await readAiRecord(run))?.state, "failed");
     delete process.env.AI_CHECKS_PER_IP_PER_HOUR;
 
     // A visitor's daily allowance leaves the total for everyone else.
