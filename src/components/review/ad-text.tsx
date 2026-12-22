@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { textDiff } from "@/components/ad/text-diff";
 import { cn } from "@/lib/cn";
 import { segmentText } from "./text";
 import type { DiffPart, FindingView } from "./types";
@@ -45,7 +46,10 @@ export function HighlightedText({
 const CONTEXT = 90;
 
 /** Word diff between two versions, with long unchanged stretches folded away. */
-export function DiffText({ parts }: { parts: DiffPart[] }) {
+export function DiffText({ parts: raw }: { parts: DiffPart[] }) {
+  // Rebuild both versions from the parts and compare them again, readably.
+  const side = (skip: "added" | "removed") => raw.filter((part) => !part[skip]).map((part) => part.value).join("");
+  const parts = textDiff(side("added"), side("removed"));
   return (
     <div className="whitespace-pre-wrap break-words leading-relaxed">
       {parts.map((part, index) => {
