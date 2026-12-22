@@ -202,3 +202,10 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - `verify.ts` `withoutNewClaims`: for prohibition rules (and house rules worded "never / do not"), an AI fix with new words becomes `""` if the quote stands alone, else `null`. A model's `""` now means "remove". `PROMPT_VERSION` is 5.
 - New code rule `SMS-OPTOUT` (channel `sms`). It reaches a database on seed or reset.
 - Settings: `AI_CHECKS_PER_IP_PER_DAY` (default 60), beside `AI_CHECKS_PER_IP_PER_HOUR` (20) and `AI_CHECKS_PER_DAY` (400).
+
+## Submitter screens, polish
+
+- **Text differences** (`src/components/ad/text-diff.ts`) compare by word, with figures such as `$40,000` and `5.99%` as one token. A sentence with more than three changes, or a changed run over eight words, is shown whole: old struck through, then new. The reviewer's `DiffText` rebuilds both versions from its parts and uses the same function. Test: `npx tsx scripts/verify-diff.ts`.
+- **Applied fixes** are marked "Fix applied, not yet re-checked" until a new check; the list itself only changes then.
+- **Uploads with no title** and no typed text are renamed from the words the check read (`src/app/submit/title-from-file.ts`), which adds a `details_changed` event.
+- **Slow checks:** `CheckProgress` changes its message after 20 seconds.
