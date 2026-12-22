@@ -5,7 +5,7 @@
  *   NEXT_DIST_DIR=.next-review npm run build && npm run verify:review
  */
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +14,16 @@ const distDir = process.env.NEXT_DIST_DIR || ".next-review";
 const port = Number(process.env.PORT || 3102);
 const base = `http://localhost:${port}`;
 const dir = mkdtempSync(path.join(tmpdir(), "clearpath-review-"));
-const env = { ...process.env, PGLITE_DIR: path.join(dir, "db"), NEXT_DIST_DIR: distDir, DATABASE_URL: "" };
+const env = {
+  ...process.env,
+  PGLITE_DIR: process.env.VERIFY_OFFER_DB || path.join(dir, "db"),
+  NEXT_DIST_DIR: distDir,
+  DATABASE_URL: "",
+  // These checks expect no AI. An empty value also stops a key in .env.local being used.
+  GEMINI_API_KEY: "",
+  GOOGLE_GENERATIVE_AI_API_KEY: "",
+  ANTHROPIC_API_KEY: "",
+};
 Object.assign(process.env, env);
 
 const manifest = JSON.parse(readFileSync(path.join(distDir, "server/server-reference-manifest.json"), "utf8")) as {
@@ -68,7 +77,139 @@ const laneCounts = (text: string) =>
     return Number(match[1]);
   });
 
+async function startServer(serverEnv: NodeJS.ProcessEnv) {
+  const server = spawn("node_modules/.bin/next", ["start", "-p", String(port)], { env: serverEnv, stdio: "pipe" });
+  const output = { text: "" };
+  server.stdout.on("data", (chunk) => (output.text += chunk));
+  server.stderr.on("data", (chunk) => (output.text += chunk));
+  const stop = async () => {
+    if (server.exitCode !== null) return;
+    const exited = new Promise((resolve) => server.once("exit", resolve));
+    server.kill();
+    await exited;
+  };
+  for (let i = 0; ; i++) {
+    try {
+      if ((await fetch(base)).ok) break;
+    } catch {
+      if (i > 60) {
+        await stop();
+        throw new Error(`Server did not start\n${output.text}`);
+      }
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  assert(!output.text.includes("EADDRINUSE"), `port ${port} is in use`);
+  return { output, stop };
+}
+
+/** Run in its own process, so the server can open the database afterwards. */
+async function seedOfferChange() {
+  const { db, ensureDb } = await import("../src/db");
+  const { resetDatabase } = await import("../src/db/seed");
+  const { saveOffer } = await import("../src/app/offers/save-offer");
+  const t = await import("../src/db/schema");
+  await ensureDb();
+  await resetDatabase(db);
+  const loan = (await db.select().from(t.offers)).find((offer) => offer.id === "o_personal_loan")!;
+  const result = await saveOffer({
+    offerId: loan.id,
+    actorId: "u_priya",
+    typed: (key) => String(key === "apr_min" ? 8.49 : loan.terms[key]),
+  });
+  assert(result.reopened.length > 1, "the offer change should reopen several ads");
+}
+
+/** The banner, quality and pace rules, without a server. */
+async function checkRules() {
+  const { checkBanner, ONLY_EXACT_CHECKS, AI_NOT_SET_UP } = await import("../src/components/review/check-banner");
+  const { computeProgress, findOfferChanges } = await import("../src/lib/reviewer-stats");
+  const { paceWindow } = await import("../src/lib/metrics");
+  const { getQueueLane } = await import("../src/lib/queries");
+
+  const banner = (statusReason: string) => checkBanner({ status: "ai_unavailable", statusReason }, false)!;
+  assert.equal(checkBanner({ status: "ok", statusReason: null }, true), null);
+  assert.equal(banner(ONLY_EXACT_CHECKS).kind, "not_attempted");
+  assert.equal(banner(AI_NOT_SET_UP).kind, "not_configured");
+  assert.equal(banner(AI_NOT_SET_UP).canRun, false);
+  assert.equal(banner("The AI service timed out.").kind, "failed");
+  // The recorded reasons are matched by their words, so the pipeline must still write them.
+  const pipeline = readFileSync("src/lib/check/run-check.ts", "utf8");
+  assert(pipeline.includes(ONLY_EXACT_CHECKS) && pipeline.includes(AI_NOT_SET_UP), "run-check reasons changed");
+
+  // Without a successful AI check an ad is never fast-track.
+  const clean = { state: "with_compliance", risk: "low", lastReviewedVersionId: null } as Parameters<typeof getQueueLane>[0];
+  assert.equal(getQueueLane(clean, true), "fast_track");
+  assert.notEqual(getQueueLane(clean, false), "fast_track");
+
+  const now = new Date("2026-12-23T15:00:00Z"); // a Wednesday
+  const at = (day: number) => new Date(Date.UTC(2026, 11, day, 12));
+  const event = (assetId: string, type: string, day: number, detail: object) =>
+    ({ assetId, actorId: "r", type, detail, at: at(day) }) as Parameters<typeof computeProgress>[1][number];
+  const approved = (assetId: string) => event(assetId, "approved", 10, { to: "approved", decisionId: `d_${assetId}` });
+  const reopened = (assetId: string, reason: string) =>
+    event(assetId, "reopened", 11, { to: "needs_re_review", reason, offerId: "o", offerVersion: 2, changes: ["A → B"] });
+  const events = [
+    event("waiting", "submitted", 22, { to: "with_compliance" }),
+    event("untouched", "submitted", 22, { to: "with_compliance" }),
+    approved("edited"),
+    approved("offered"),
+    approved("kept"),
+    reopened("edited", "content_edited"),
+    reopened("offered", "offer_changed"),
+    event("waiting", "finding_agreed", 23, { findingId: "f1" }),
+    event("waiting", "finding_dismissed", 23, { findingId: "f1" }),
+    event("waiting", "finding_agreed", 23, { findingId: "f2" }),
+  ];
+  const decision = (assetId: string, day: number) =>
+    ({ assetId, reviewerId: "r", kind: "approve", at: at(day) }) as const;
+  const progress = computeProgress("r", events, [decision("waiting", 23), decision("kept", 21), decision("old", 18)], now);
+  assert.deepEqual(
+    [progress.decisionsToday, progress.decisionsThisWeek, progress.clearedToday, progress.clearedFromStart],
+    [1, 2, 1, 1],
+  );
+  assert.equal(progress.waitingAtStart, 4); // waiting, untouched and the two reopened ads
+  assert.equal(progress.quality.approvals, 3);
+  assert.equal(progress.quality.reopened, 1, "offer changes are not counted against quality");
+  assert.deepEqual([progress.quality.findingsDismissed, progress.quality.findingsDecided], [1, 2]);
+  assert.deepEqual([...findOfferChanges(events).keys()], ["offered"]);
+  const week = paceWindow([decision("a", 23), decision("b", 1)], 7, 2, now);
+  assert.deepEqual([week.decisions, week.workingDays, week.perReviewerPerDay], [1, 5, 0.1]);
+}
+
+/** A changed offer: the reopened ads are one group, worked through one decision at a time. */
+async function checkOfferGroup() {
+  const offerDb = path.join(dir, "offer-db");
+  const offerEnv = { ...env, PGLITE_DIR: offerDb, VERIFY_OFFER_DB: offerDb };
+  const seeded = spawnSync("node_modules/.bin/tsx", [process.argv[1], "--seed-offer"], { env: offerEnv, encoding: "utf8" });
+  assert.equal(seeded.status, 0, seeded.stdout + seeded.stderr);
+  const server = await startServer(offerEnv);
+  try {
+    const queue = await page("/queue?lane=re_reviews");
+    const header = queue.text.match(/APR minimum 7\.99% → 8\.49%: (\d+) ads/);
+    assert(header, "no grouped header");
+    const size = Number(header[1]);
+    const group = queue.html.slice(queue.html.indexOf("APR minimum 7.99%"));
+    const ids = [...new Set([...group.matchAll(/href="\/review\/(a_[a-z_]+)"/g)].map((m) => m[1]))].slice(0, size);
+    const html = (await page(`/review/${ids[0]}`)).html;
+    const versionId = html.match(/versionId\\?":\\?"([^"\\]+)/)?.[1];
+    assert(versionId, "no version id on the review page");
+    const result = await call("requestChangesAction", { assetId: ids[0], versionId, note: "Use the new minimum APR." });
+    const nextId = result.nextHref?.match(/^\/review\/([a-z_]+)/)?.[1];
+    assert(nextId && ids.includes(nextId), `next ad is outside the group: ${result.nextHref} ${result.error}`);
+    const after = await page("/queue?lane=re_reviews");
+    assert(after.text.includes(`APR minimum 7.99% → 8.49%: ${size - 1} ad`));
+    assert.match(after.text, /Your decisions 1 today/);
+    assert(after.text.includes("Quality, last 30 days"));
+    assert(!/Error:/.test(server.output.text), server.output.text);
+    console.log(`offer change group of ${size} ads`);
+  } finally {
+    await server.stop();
+  }
+}
+
 async function main() {
+  await checkRules();
   const { buildSeedData } = await import("../src/db/seed");
   const { applyFixes } = await import("../src/components/review/text");
   const seed = buildSeedData();
@@ -77,23 +218,10 @@ async function main() {
   const findingsOn = (assetId: string) => seed.findings.filter((f) => f.versionId === version(assetId));
   const findingId = (assetId: string, rule: string) => findingsOn(assetId).find((f) => f.ruleId === rule)!.id;
 
-  const server = spawn("node_modules/.bin/next", ["start", "-p", String(port)], { env, stdio: "pipe" });
-  let log = "";
-  server.stdout.on("data", (chunk) => (log += chunk));
-  server.stderr.on("data", (chunk) => (log += chunk));
+  const server = await startServer(env);
   const results: Record<string, string> = {};
 
   try {
-    for (let i = 0; ; i++) {
-      try {
-        if ((await fetch(base)).ok) break;
-      } catch {
-        if (i > 60) throw new Error(`Server did not start\n${log}`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-    }
-    assert(!log.includes("EADDRINUSE"), `port ${port} is in use`);
-
     // Queue
     let queue = await page("/queue");
     const before = laneCounts(queue.text);
@@ -206,16 +334,26 @@ async function main() {
     }
     assert(last.nextHref?.startsWith("/queue?done="), last.nextHref);
     const cleared = await page(last.nextHref!);
-    assert(cleared.text.includes("Queue clear"));
+    assert(cleared.text.includes("Queue cleared"));
     assert.equal(cleared.html.match(/Start reviewing</g), null);
     console.log("lanes after", laneCounts(cleared.text));
     const readOnly = await page(`/review/${card}`);
     assert(readOnly.text.includes("Waiting on marketing") && !readOnly.text.includes("Request changes"));
-    assert(!/Error:/.test(log), log);
+    const dashboard = (await page("/dashboard")).text;
+    for (const label of [
+      "Decisions per reviewer per day, last 7 days",
+      "Decisions per reviewer per day, last 30 days",
+      "Reviewer decisions per approved ad",
+      "The queue is clear.",
+      "Quality, last 30 days",
+    ]) {
+      assert(dashboard.includes(label), `dashboard: missing "${label}"`);
+    }
+    assert(!/Error:/.test(server.output.text), server.output.text);
   } finally {
-    server.kill();
-    await new Promise((resolve) => server.once("exit", resolve));
+    await server.stop();
   }
+  await checkOfferGroup();
 
   // What was written
   const { eq, like } = await import("drizzle-orm");
@@ -251,7 +389,7 @@ async function main() {
   console.log("All reviewer checks passed");
 }
 
-main()
+(process.argv.includes("--seed-offer") ? seedOfferChange() : main())
   .then(
     () => 0,
     (error) => {
