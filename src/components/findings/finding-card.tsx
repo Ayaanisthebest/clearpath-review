@@ -26,6 +26,8 @@ export function FindingCard({
 }) {
   const fix = finding.suggestedFix;
   const removes = fix === "" && finding.quote !== "";
+  // The AI wrote this wording, so its claims still need a person. Exact-check fixes don't.
+  const draftWording = finding.origin === "ai" && Boolean(fix);
   return (
     <li
       id={`finding-${finding.id}`}
@@ -38,6 +40,7 @@ export function FindingCard({
         <Badge tone={finding.origin === "reviewer" ? "accent" : "neutral"}>{FINDING_ORIGIN_LABELS[finding.origin]}</Badge>
         {finding.status === "agreed" ? <Badge tone="high">Reviewer agreed</Badge> : null}
         {finding.status === "dismissed" ? <Badge>Dismissed by the reviewer</Badge> : null}
+        {applied ? <Badge tone="medium">Fix applied, not yet re-checked</Badge> : null}
       </div>
       <h3 className="mt-2 font-semibold text-ink">{finding.ruleName}</h3>
       <dl className="mt-2 space-y-2 text-sm">
@@ -59,7 +62,14 @@ export function FindingCard({
           {finding.statusNote ? <span className="mt-1 block text-muted">{finding.statusNote}</span> : null}
         </Row>
         {removes ? <Row label="Suggested fix">Remove these words.</Row> : null}
-        {fix ? <Row label="Suggested fix">{fix}</Row> : null}
+        {fix ? (
+          <Row label="Suggested fix">
+            {fix}
+            {draftWording ? (
+              <span className="mt-1 block text-xs font-medium text-medium">Draft wording: check the facts</span>
+            ) : null}
+          </Row>
+        ) : null}
         {finding.dismissReason ? <Row label="Dismissed because">{finding.dismissReason}</Row> : null}
       </dl>
       {finding.guidance.map((line) => (
@@ -70,7 +80,7 @@ export function FindingCard({
       {onApply || onLeave ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {applied ? (
-            <p className="text-sm font-medium text-positive">Applied to your draft. Re-check to confirm.</p>
+            <p className="text-sm text-muted">The new wording is in your draft. It is checked when you re-check or submit.</p>
           ) : (
             <>
               {onApply && (fix || removes) ? (
