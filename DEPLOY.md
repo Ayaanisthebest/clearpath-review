@@ -1,0 +1,117 @@
+# Deploy to Vercel
+
+You need a GitHub account, a Vercel account (the free Hobby plan is enough) and a Claude Console account for the AI check. The steps follow the Vercel, Neon and Claude documentation as of December 2026. If a button has been renamed since, look for the closest match.
+
+The app has been run against a local Postgres 16. **It has not yet been deployed to Vercel or run against Neon**, so treat the checks in step 6 as the real test.
+
+## 1. Put the code on GitHub
+
+On github.com create a new, empty repository (no README, no .gitignore). Then, in the project folder:
+
+```bash
+git remote add origin https://github.com/YOUR-NAME/clearpath-review.git
+git push -u origin HEAD:main
+```
+
+On the Hobby plan, keep the repository under your personal GitHub account: Vercel cannot deploy a private organisation repository on Hobby. For a private repository, the commits must also be authored by you (`git log -1 --format=%ae` should show an email on your GitHub account).
+
+## 2. Create an Anthropic key with a spend limit
+
+Anyone with the URL can run AI checks, so set the limit before you share it.
+
+1. Sign in at [platform.claude.com](https://platform.claude.com) and add billing if asked.
+2. Open [Spend limits](https://platform.claude.com/spending/spend-limits). Next to **Monthly spend limit**, choose **Set limit** (or **Adjust limit**) and enter an amount you are happy to lose.
+3. Optional, to cap this app separately: on [Workspaces](https://platform.claude.com/settings/workspaces) choose **Create workspace**, open it, then **Spend limits** and **Change limit**. (The default workspace can't have its own limit.)
+4. On [API keys](https://platform.claude.com/settings/keys), pick the workspace, choose **Create key** and copy the key. Don't put it in any file in the repository.
+
+## 3. Import the project into Vercel
+
+1. In the Vercel dashboard choose **Add New… > Project** (or go to [vercel.com/new](https://vercel.com/new)).
+2. Connect GitHub if asked, and import your repository.
+3. Leave the framework (Next.js), root directory and build settings as they are.
+4. Under **Environment Variables**, add `ANTHROPIC_API_KEY` with your key. Mark it as a **Secret** if offered.
+5. Choose **Deploy**.
+
+This first build should succeed, but the site will show an error until it has a database. That is expected.
+
+## 4. Add the Neon database
+
+1. Open the [Neon page on the Vercel Marketplace](https://vercel.com/marketplace/neon) (or your project's **Storage** tab) and choose **Install**.
+2. Choose **Create New Neon Account**, then your Vercel team.
+3. Pick the **Washington, D.C. (US East)** region. The app's functions run there (`vercel.json` sets `iad1`); a database somewhere else makes every page slower. To use another region, change both.
+4. Leave **Auth** and other extras off (the app doesn't use them), pick the free plan and choose **Create**.
+5. Connect the database to your project for **Production** and **Preview**. Leave **Custom Prefix** empty, so the variable is called exactly `DATABASE_URL`.
+
+Under your project's **Settings > Environment Variables** you should now see `DATABASE_URL` (the pooled connection, which is the one to use) among others.
+
+Preview deployments share the production database unless you switch on **Create database branch for deployment > Preview** when connecting.
+
+## 5. Redeploy
+
+Variables only reach new deployments. Open **Deployments**, choose the **…** menu on the latest one, then **Redeploy**.
+
+The first request creates the tables and loads the demo data. There is nothing to run by hand.
+
+### Optional variables
+
+Add these under **Settings > Environment Variables**, then redeploy.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `REVIEW_MODEL` | `claude-sonnet-5-6` | Model used for the AI check |
+| `AI_CHECKS_PER_IP_PER_HOUR` | `20` | AI checks one visitor may run per hour |
+| `AI_CHECKS_PER_DAY` | `400` | AI checks all visitors may run per day |
+
+## 6. Check the live site
+
+Use the project's production address (shown on the project overview, usually `your-project.vercel.app`), and open it in a private window. The longer address of a single deployment may ask visitors to sign in to Vercel; don't share that one.
+
+- [ ] The home page loads with its two buttons. The first load can take a few seconds.
+- [ ] **Check an ad**: choose **Sample personal loan ad**, then **Check my ad**. Findings appear.
+- [ ] **The AI really ran:** there is no "The AI check could not run" notice, and the findings include one about false urgency ("Only 20 spots left"), which only the AI checks.
+- [ ] Paste an ad of your own and check it.
+- [ ] Upload an image of an ad, ideally 3 to 4 MB. It should show on the ad page with the text read from it.
+- [ ] **Submit to Compliance**, switch **Viewing as** to Priya Shah, and find the ad in the **Review queue**. Agree or dismiss its findings and make a decision.
+- [ ] **Rulebook**, **Offers** and **Throughput** open.
+- [ ] **Reset demo data** removes your test ads.
+
+If the AI notice appears, the line under it says why. Check `ANTHROPIC_API_KEY` is set for Production and that you redeployed after adding it, then your spend limit and the app's hourly and daily limits. For any error page, open the project's **Logs** in Vercel.
+
+## Reset the demo data
+
+Choose **Reset demo data** in the top bar. It resets the database for everyone using the site. The rate-limit counters are kept on purpose.
+
+If the database itself is in a bad state, open it from the project's **Storage** tab, run the statement below in the query editor, then load any page. This erases everything, including approval numbering and rate limits.
+
+```sql
+drop table if exists events, decisions, findings, check_runs, asset_versions, assets,
+  rule_guidance, rules, offers, users, partners, usage_counters cascade;
+drop schema if exists drizzle cascade;
+```
+
+Then redeploy, so that no running server thinks the tables still exist.
+
+## Redeploy
+
+- **After a code change:** `git push` to `main`. Vercel builds and publishes it. New database migrations in `drizzle/` apply on the first request.
+- **After changing a variable:** **Deployments > … > Redeploy**.
+
+## Limits that shape the app
+
+| Vercel limit (Hobby) | Value | Effect |
+|---|---|---|
+| Request body | 4.5 MB | Uploads are capped at 4 MB |
+| Function duration | 300 s | The check pages ask for 120 s; one AI attempt times out after 45 s |
+| Function size | 250 MB | Far below it |
+
+Source: [Vercel Functions limits](https://vercel.com/docs/functions/limitations).
+
+## Test against your own Postgres first (optional)
+
+```bash
+docker compose up -d
+DATABASE_URL=postgres://postgres:postgres@localhost:54320/clearpath npm run verify:postgres
+docker compose down
+```
+
+The script **erases the database it is given**. It refuses to run if it finds anything other than untouched demo data, so don't point it at the live site.

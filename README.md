@@ -116,14 +116,25 @@ The embedded database is created and seeded in `./.pglite` on the first request.
 
 Checks: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run verify:foundation`, `npm run verify:check`, `npm run verify:admin`, and `NEXT_DIST_DIR=.next-review npm run build && npm run verify:review`.
 
+To run against a real Postgres instead, start one and set `DATABASE_URL`:
+
+```bash
+docker compose up -d
+DATABASE_URL=postgres://postgres:postgres@localhost:54320/clearpath npm run dev
+```
+
+`DATABASE_URL=... npm run verify:postgres` builds the app and tests it end to end on that database. It **erases** the database, and refuses one that holds anything but demo data.
+
 ## Deploy
 
-Built for Vercel with any Postgres (for example Neon). **A deployment against a hosted database has not been verified.**
+Vercel with a Neon Postgres database: **[step-by-step instructions in DEPLOY.md](DEPLOY.md)**.
+
+The production path is tested against a local Postgres 16. **It has not yet been deployed to Vercel or run against Neon.**
 
 | Variable | |
 |---|---|
 | `DATABASE_URL` | Required when deployed. Migrations and seed data are applied on first use |
-| `ANTHROPIC_API_KEY` | Needed for the AI check |
+| `ANTHROPIC_API_KEY` | Needed for the AI check. Set a spend limit on it |
 | `REVIEW_MODEL` | Default `claude-sonnet-5-6` |
 | `AI_CHECKS_PER_IP_PER_HOUR`, `AI_CHECKS_PER_DAY` | Default 20 and 400 |
 
