@@ -1,0 +1,16 @@
+# Optional: a local Postgres to try the production database path.
+#   docker compose up -d
+#   DATABASE_URL=postgres://postgres:postgres@localhost:54320/clearpath npm run verify:postgres
+services:
+  postgres:
+    image: postgres:16
+    ports:
+      - "127.0.0.1:54320:5432"
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: clearpath
+    volumes:
+      - clearpath-pg:/var/lib/postgresql/data
+
+volumes:
+  clearpath-pg:
