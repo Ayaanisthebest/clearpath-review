@@ -138,3 +138,14 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Extra user:** Dan Whitlock (`u_dan`) owns the QuickCashDeals ads and is not in the switcher.
 - **`cacheComponents` and `partialPrefetching`**, which `create-next-app` turns on, are off. Every page depends on a cookie and live data.
 - **Vercel:** without `DATABASE_URL` the app stops with a clear error instead of trying to write an embedded database.
+
+## Reviewer (queue and review screen)
+
+- **Code:** `src/app/queue`, `src/app/review`, `src/components/review`. `npm run verify:review` drives the reviewer's server actions on a throwaway database. Build first with `NEXT_DIST_DIR=.next-review npm run build`.
+- **Stale pages.** Every reviewer action sends the version id and is refused if the ad has a newer version.
+- **Changing your mind.** Before the decision, an agreed finding can be dismissed and a dismissed one agreed. A finding added by the reviewer can't be deleted, only dismissed.
+- **"Remember this" on a dismissal** needs a note, which is saved as rule guidance. It is not offered on system rules.
+- **New house rule with "Remember this" unticked.** A finding needs a rule, so the rule is created and switched off. A new house rule covers this ad's product (or all products, by choice), every channel and every source.
+- **Approve with this fix and Request changes** are allowed while findings are still open, with a warning. Only plain Approve requires every finding to be dismissed, as in SPEC section 8.
+- **Re-review grouping.** A finding from the last review that is not flagged again counts as fixed. If the words are still there and no check can confirm the fix (a reviewer's own finding, or the AI check did not run), it is listed under "Still open" with an "Add it again" button.
+- **Inline Approve** on Fast-track is offered only when the current version has a completed check and no open or agreed findings.

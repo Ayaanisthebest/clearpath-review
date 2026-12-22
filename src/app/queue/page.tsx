@@ -1,58 +1,107 @@
-import Link from "next/link";
 import { PageHeader } from "@/components/layout/page-header";
 import { RoleNotice } from "@/components/layout/role-notice";
-import { RiskBadge } from "@/components/ui/badge";
-import { Table, Td } from "@/components/ui/table";
+import { DoneNotice } from "@/components/review/done-notice";
+import { QueueRow } from "@/components/review/queue-row";
+import { EmptyState } from "@/components/ui/empty-state";
+import { Tabs } from "@/components/ui/tabs";
 import { ensureDb } from "@/db";
-import { CHANNEL_LABELS, formatLaunch, getSourceLabel, PRODUCT_LABELS } from "@/lib/labels";
-import { getQueueLanes, QUEUE_LANES, type QueueLane } from "@/lib/queries";
+import { getLatestCheckRun, getQueueLanes, QUEUE_LANES, type QueueLane } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
 
 export const metadata = { title: "Review queue" };
 
-const LANE_LABELS: Record<QueueLane, string> = {
-  needs_review: "Needs review",
-  re_reviews: "Re-reviews",
-  fast_track: "Fast-track",
-  waiting_on_marketing: "Waiting on marketing",
+const LANES: Record<QueueLane, { label: string; intro: string; empty: string }> = {
+  needs_review: {
+    label: "Needs review",
+    intro: "First-time reviews with high or medium risk.",
+    empty: "No new ads need a full review. Check the other lanes.",
+  },
+  re_reviews: {
+    label: "Re-reviews",
+    intro: "Ads you have seen before. Only what changed needs your attention.",
+    empty: "Nothing has come back. Ads appear here when marketing resubmits or an offer changes.",
+  },
+  fast_track: {
+    label: "Fast-track",
+    intro: "Low-risk first-time reviews. Open one, or approve it here.",
+    empty: "No low-risk ads are waiting. Check the other lanes.",
+  },
+  waiting_on_marketing: {
+    label: "Waiting on marketing",
+    intro: "Read-only. Marketing has the ball.",
+    empty: "Nothing is waiting on marketing.",
+  },
 };
 
-export default async function QueuePage() {
+export default async function QueuePage({ searchParams }: { searchParams: Promise<{ done?: string; lane?: string }> }) {
+  const { done, lane: requested } = await searchParams;
   await ensureDb();
   const user = await getCurrentUser();
   if (user.role !== "reviewer") return <RoleNotice needs="reviewer" redirectTo="/queue" />;
   const lanes = await getQueueLanes();
+  const now = new Date();
+
+  // Lane order is the review order, the same as getNextInQueue.
+  const first = QUEUE_LANES.find((lane) => lane !== "waiting_on_marketing" && lanes[lane].length > 0);
+  const startId = first ? lanes[first][0].asset.id : null;
+  const toReview = lanes.needs_review.length + lanes.re_reviews.length + lanes.fast_track.length;
+
+  // Inline approval needs a completed check and nothing left to decide on.
+  const clean = new Set<string>();
+  for (const item of lanes.fast_track) {
+    if (item.unresolvedFindings > 0) continue;
+    if ((await getLatestCheckRun(item.asset.currentVersionId))?.status === "ok") clean.add(item.asset.id);
+  }
+
+  const defaultTab = QUEUE_LANES.find((lane) => lane === requested) ?? first ?? "needs_review";
+
   return (
-    <>
-      <PageHeader title="Review queue" />
-      <div className="space-y-8">
-        {QUEUE_LANES.map((lane) => (
-          <section key={lane}>
-            <h2 className="mb-3 text-lg font-semibold">
-              {LANE_LABELS[lane]} ({lanes[lane].length})
-            </h2>
-            <Table label={LANE_LABELS[lane]} head={["Title", "Source", "Product", "Channel", "Risk", "Open findings", "Launch"]}>
-              {lanes[lane].map(({ asset, partner, openFindings }) => (
-                <tr key={asset.id}>
-                  <Td>
-                    <Link href={`/review/${asset.id}`} className="font-medium text-accent hover:underline">
-                      {asset.title}
-                    </Link>
-                  </Td>
-                  <Td>{getSourceLabel(asset.source, partner?.name)}</Td>
-                  <Td>{PRODUCT_LABELS[asset.product]}</Td>
-                  <Td>{CHANNEL_LABELS[asset.channel]}</Td>
-                  <Td>
-                    <RiskBadge risk={asset.risk} />
-                  </Td>
-                  <Td className="tabular-nums">{openFindings}</Td>
-                  <Td>{formatLaunch(asset.launchDate)}</Td>
-                </tr>
-              ))}
-            </Table>
-          </section>
-        ))}
-      </div>
-    </>
+    <div className="space-y-5">
+      <PageHeader
+        title="Review queue"
+        description={
+          toReview === 0
+            ? "Nothing needs your review."
+            : `${toReview} ${toReview === 1 ? "ad needs" : "ads need"} your review. Highest risk and nearest launch first.`
+        }
+      />
+      <DoneNotice assetId={done} />
+      {toReview === 0 ? (
+        <EmptyState title="Queue clear">
+          New submissions and re-reviews will appear here. To create one, switch to a marketer at the top and check an ad.
+        </EmptyState>
+      ) : null}
+      <Tabs
+        // Remount when the queue empties a lane, so the open tab follows the work.
+        key={defaultTab}
+        label="Queue lanes"
+        defaultTab={defaultTab}
+        items={QUEUE_LANES.map((lane) => ({
+          id: lane,
+          label: LANES[lane].label,
+          count: lanes[lane].length,
+          content:
+            lanes[lane].length === 0 ? (
+              <EmptyState title={`${LANES[lane].label}: empty`}>{LANES[lane].empty}</EmptyState>
+            ) : (
+              <>
+                <p className="mb-3 text-sm text-muted">{LANES[lane].intro}</p>
+                <ul className="space-y-3">
+                  {lanes[lane].map((item) => (
+                    <QueueRow
+                      key={item.asset.id}
+                      item={item}
+                      lane={lane}
+                      now={now}
+                      start={item.asset.id === startId}
+                      canApprove={clean.has(item.asset.id)}
+                    />
+                  ))}
+                </ul>
+              </>
+            ),
+        }))}
+      />
+    </div>
   );
 }

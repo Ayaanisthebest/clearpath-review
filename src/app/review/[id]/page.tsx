@@ -1,46 +1,162 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
-import { RoleNotice } from "@/components/layout/role-notice";
 import { StatusBanner } from "@/components/layout/status-banner";
-import { SeverityBadge } from "@/components/ui/badge";
-import { Card, CardBody } from "@/components/ui/card";
+import { DoneNotice } from "@/components/review/done-notice";
+import { getReReview, getRuleChoices, toView } from "@/components/review/load-review";
+import { ReviewWorkspace } from "@/components/review/workspace";
+import { RiskBadge } from "@/components/ui/badge";
+import { ButtonLink } from "@/components/ui/button";
 import { ensureDb } from "@/db";
-import { CHANNEL_LABELS, FINDING_STATUS_LABELS, PRODUCT_LABELS } from "@/lib/labels";
-import { getAssetDetail, getPartnerTrackRecord } from "@/lib/queries";
+import {
+  CHANNEL_LABELS,
+  DECISION_LABELS,
+  formatDate,
+  formatDateTime,
+  formatLaunch,
+  getSourceLabel,
+  PARTNER_STATUS_LABELS,
+  PRODUCT_LABELS,
+} from "@/lib/labels";
+import { getAssetDetail, getEventsForAsset, getNextInQueue, getPartnerTrackRecord } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
 
 export const metadata = { title: "Review" };
 
-export default async function ReviewPage({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = await params;
+export default async function ReviewPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ done?: string }>;
+}) {
+  const [{ id }, { done }] = await Promise.all([params, searchParams]);
   await ensureDb();
-  const [user, detail] = await Promise.all([getCurrentUser(), getAssetDetail(id)]);
+  const user = await getCurrentUser();
+  if (user.role !== "reviewer") redirect(`/ads/${encodeURIComponent(id)}`);
+  const detail = await getAssetDetail(id);
   if (!detail) notFound();
-  if (user.role !== "reviewer") return <RoleNotice needs="reviewer" redirectTo={`/review/${id}`} />;
-  const { asset, currentVersion, findings, partner } = detail;
-  const record = partner ? await getPartnerTrackRecord(partner.id) : null;
+
+  const { asset, submitter, partner, offer, currentVersion, latestCheckRun, decisions, approval } = detail;
+  const reviewable = asset.state === "with_compliance" || asset.state === "needs_re_review";
+  const [record, choices, comparison, next, events] = await Promise.all([
+    partner ? getPartnerTrackRecord(partner.id) : null,
+    getRuleChoices(detail),
+    reviewable ? getReReview(detail) : null,
+    reviewable ? null : getNextInQueue(id),
+    getEventsForAsset(id),
+  ]);
+  // Findings the submitter chose not to fix.
+  const left = new Set(events.flatMap((event) => (event.type === "finding_left" ? [event.detail.findingId] : [])));
+  const findings = detail.findings.map((finding) => {
+    const history = [
+      comparison?.history.get(finding.id),
+      left.has(finding.id) ? "Marketing left this one for you to decide." : null,
+    ];
+    return toView(finding, history.filter(Boolean).join(" ") || null);
+  });
+  const lastDecision = decisions[0];
+
+  const warning = !reviewable
+    ? null
+    : !latestCheckRun
+      ? "This version has not been checked. Read the whole ad yourself."
+      : latestCheckRun.status !== "ok"
+        ? `The AI check ${latestCheckRun.status === "could_not_assess" ? "could not assess this ad" : "could not run"}. Code checks ran, and this ad needs a full human review.${latestCheckRun.statusReason ? ` (${latestCheckRun.statusReason})` : ""}`
+        : null;
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
+      <DoneNotice assetId={done === id ? undefined : done} />
       <PageHeader
         title={asset.title}
-        description={[
-          PRODUCT_LABELS[asset.product],
-          CHANNEL_LABELS[asset.channel],
-          record ? `${record.partner.name}: ${record.adsSent} ads sent` : "ClearPath marketing",
-        ].join(", ")}
+        description={getSourceLabel(asset.source, partner?.name)}
+        action={
+          <div className="flex items-center gap-3">
+            <RiskBadge risk={asset.risk} />
+            <ButtonLink href="/queue" variant="secondary" size="sm">
+              Back to queue
+            </ButtonLink>
+          </div>
+        }
       />
-      <StatusBanner state={asset.state} role={user.role} />
-      <Card>
-        <CardBody className="whitespace-pre-wrap">{currentVersion.contentText}</CardBody>
-      </Card>
-      <ul className="space-y-2">
-        {findings.map((finding) => (
-          <li key={finding.id}>
-            <SeverityBadge severity={finding.severity} /> {finding.rule.name}: {finding.reason} (
-            {FINDING_STATUS_LABELS[finding.status]})
-          </li>
-        ))}
-      </ul>
+      <StatusBanner
+        state={asset.state}
+        role={user.role}
+        detail={
+          asset.state === "approved" && approval
+            ? `Approval ${approval.approvalCode}: version ${approval.versionNumber}, ${PRODUCT_LABELS[approval.product]}, ${CHANNEL_LABELS[approval.channel]}, ${approval.audience}, ${approval.placement}. Approved by ${approval.reviewerName} on ${formatDate(approval.approvedAt)}. Expires ${formatDate(approval.expiresAt)}.`
+            : undefined
+        }
+      >
+        {next ? <ButtonLink href={`/review/${next.asset.id}`}>Review the next ad</ButtonLink> : null}
+      </StatusBanner>
+
+      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 rounded-lg border border-line bg-surface px-5 py-4 text-sm lg:grid-cols-4">
+        <Fact label="Product">{PRODUCT_LABELS[asset.product]}</Fact>
+        <Fact label="Channel">{CHANNEL_LABELS[asset.channel]}</Fact>
+        <Fact label="Audience">{asset.audience}</Fact>
+        <Fact label="Placement">{asset.placement}</Fact>
+        <Fact label="Linked offer">{offer ? `${offer.name}: ${offer.summary}` : "None"}</Fact>
+        <Fact label="Launch date">
+          {formatDate(asset.launchDate)} ({formatLaunch(asset.launchDate)})
+        </Fact>
+        <Fact label="Submitted by">{submitter.name}</Fact>
+        <Fact label="Partner">
+          {record
+            ? `${record.partner.name} (${PARTNER_STATUS_LABELS[record.partner.status]}). ${record.adsSent} ${record.adsSent === 1 ? "ad" : "ads"} sent, ${record.firstPassRate === null ? "none decided yet" : `${Math.round(record.firstPassRate * 100)}% first-pass`}`
+            : "None (internal)"}
+        </Fact>
+      </dl>
+
+      {lastDecision && reviewable ? (
+        <div className="rounded-lg border border-line bg-surface px-5 py-3 text-sm">
+          <p>
+            <span className="font-medium">Last decision:</span> {DECISION_LABELS[lastDecision.kind]} by{" "}
+            {lastDecision.reviewerName}, {formatDateTime(lastDecision.createdAt)}
+            {lastDecision.fixStatus === "declined" ? ". Marketing declined the fix and sent their own edit" : ""}.
+          </p>
+          {lastDecision.note ? <p className="mt-1 text-muted">“{lastDecision.note}”</p> : null}
+          {comparison?.reReview.why ? <p className="mt-1 font-medium">{comparison.reReview.why}</p> : null}
+        </div>
+      ) : null}
+      {!reviewable && asset.state !== "approved" && lastDecision?.note ? (
+        <p className="text-sm text-muted">Your note: “{lastDecision.note}”</p>
+      ) : null}
+      {warning ? (
+        <p className="rounded-lg border border-medium-line bg-medium-soft px-4 py-3 text-sm">{warning}</p>
+      ) : null}
+      {latestCheckRun?.injectionSuspected ? (
+        <p className="rounded-lg border border-high-line bg-high-soft px-4 py-3 text-sm text-high">
+          This ad contains text addressed to an automated reviewer. Read it carefully.
+        </p>
+      ) : null}
+
+      <ReviewWorkspace
+        key={currentVersion.id}
+        assetId={asset.id}
+        versionId={currentVersion.id}
+        text={currentVersion.contentText}
+        file={
+          currentVersion.fileData && currentVersion.fileMime
+            ? { mime: currentVersion.fileMime, data: currentVersion.fileData }
+            : null
+        }
+        findings={findings}
+        reReview={comparison?.reReview ?? null}
+        rules={choices.options}
+        passed={choices.passed}
+        reviewable={reviewable}
+      />
+    </div>
+  );
+}
+
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-muted">{label}</dt>
+      <dd className="break-words text-ink">{children}</dd>
     </div>
   );
 }
