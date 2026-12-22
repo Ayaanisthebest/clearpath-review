@@ -269,7 +269,8 @@ export function ReviewWorkspace({
           ) : null}
           {passed.length > 0 ? (
             <details className="rounded-lg border border-line bg-surface px-4 py-3 text-sm">
-              <summary className="font-medium">Passed checks ({passed.length})</summary>
+              <summary className="font-medium">No match found ({passed.length})</summary>
+              <p className="mt-2 text-sm text-muted">These rules were checked and nothing matched. A reviewer still decides.</p>
               <ul className="mt-2 list-disc space-y-1 pl-5 text-muted">
                 {passed.map((name) => (
                   <li key={name}>{name}</li>

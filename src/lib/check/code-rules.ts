@@ -48,7 +48,12 @@ const NUMBER = String.raw`${WHOLE}(?:${DIGITS}|\.\d+)`;
 const MONEY = String.raw`\$\s?${DIGITS}(?:[km]\b)?(?![\d]|[.,]\d)`;
 const toNumber = (figure: string) => Number(figure.replace(/,/g, ""));
 const DASH = String.raw`\s*(?:-|–|—|to)\s*`;
-const PERCENT = new RegExp(`(${NUMBER})\\s?(?:%|percent\\b)?(?:${DASH}(${NUMBER}))?\\s?(?:%|percent\\b)`, "gi");
+/** "%" or the word for it: "percent", "per cent", "pct". */
+const PCT = String.raw`(?:%|(?:percent|per cent|pct)\b)`;
+const PERCENT = new RegExp(`(${NUMBER})\\s?${PCT}?(?:${DASH}(${NUMBER}))?\\s?${PCT}`, "gi");
+
+/** "APR as low as 3.99": a figure with no percent sign, right after the word APR. */
+const BARE_APR = /(\bAPRs?\s+(?:as low as|from|starting at|starts at|of|is)\s+)(\d{1,2}(?:\.\d+)?)(?![\d%]|[.,]\d|\s?(?:%|percent|per cent|pct|months?|years?|days?|billing)\b|\s?%)/gi;
 
 const NOT_A_RATE_AFTER =
   /^\s*(?:origination|processing|balance transfer|late|transfer)?\s*(?:fee|off\b|cash ?back|back\b|rewards?|points|APY\b|down\b|of\b|more\b|approv|guarantee|satisf|free\b|online\b|committed|dedicated|confiden|secure|digital|transparent)/i;
@@ -87,6 +92,9 @@ function findRates(text: string): Rate[] {
         sentence,
         at: match.index,
       });
+    }
+    for (const match of sentence.text.matchAll(BARE_APR)) {
+      rates.push({ low: toNumber(match[2]), high: null, figure: match[2], sentence, at: match.index + match[1].length });
     }
   }
   return rates;
@@ -203,8 +211,11 @@ function findPeriod(text: string): string | null {
   return null;
 }
 
+/** A down payment figure is a trigger term: "3% down", "$5,000 down payment". */
+const DOWN_PAYMENT = new RegExp(String.raw`(?:${WHOLE}\d+(?:\.\d+)?\s?${PCT}|${MONEY}) down\b(?: payment)?`, "i");
+
 /** An APR with its figure. "Ask us about our APR" does not state one. */
-const STATED_APR = /(?:\d\s?%|\bpercent)\s*(?:intro(?:ductory)?\s+|variable\s+|fixed\s+)?(?:APR|annual percentage rate)|(?:\bAPRs?\b|annual percentage rate)[^!?\n]{0,30}?\d(?:\.\d+)?\s?(?:%|percent\b)/i;
+const STATED_APR = /(?:\d\s?%|\b(?:percent|per cent|pct))\s*(?:intro(?:ductory)?\s+|variable\s+|fixed\s+)?(?:APR|annual percentage rate)|(?:\bAPRs?\b|annual percentage rate)[^!?\n]{0,30}?\d(?:\.\d+)?\s?(?:%|(?:percent|per cent|pct)\b)/i;
 
 // "We saved buyers $400 a month" is a savings claim, not a payment on a loan.
 const SAVING_BEFORE = /\b(?:sav(?:e|es|ed|ing|ings)|earn(?:s|ed)?)\b(?:(?!\bpay)[^.!?,;:\n]){0,40}$/i;
@@ -223,7 +234,7 @@ function findPayment(text: string): RegExpExecArray | null {
 
 const regzClosedTrigger: CodeRule = ({ text, offer }) => {
   const period = findPeriod(text);
-  const found = findPayment(text)?.[0] ?? PAYMENT_COUNT.exec(text)?.[0] ?? period;
+  const found = findPayment(text)?.[0] ?? PAYMENT_COUNT.exec(text)?.[0] ?? DOWN_PAYMENT.exec(text)?.[0] ?? period;
   if (!found) return [];
   const trigger = [found];
   const hasApr = STATED_APR.test(text);
@@ -273,7 +284,7 @@ const regzOpenTrigger: CodeRule = ({ text, offer }) => {
   ];
 };
 
-const PROMO = /(?<![\d.])(?<!\d,)0\s?(?:%|percent\b)|\bintro(?:ductory)?\b/i;
+const PROMO = /(?<![\d.])(?<!\d,)0\s?(?:%|(?:percent|per cent|pct)\b)|\bintro(?:ductory)?\b/i;
 const PROMO_PERIOD = /\b\d+\s+(?:months?|billing cycles?|days|years?)\b|\b(?:until|through) (?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
 const regzIntroRate: CodeRule = ({ text, offer }) => {
@@ -322,7 +333,9 @@ const udaapGuaranteed: CodeRule = ({ text }) =>
       /\byou(?:'re|’re| are) guaranteed\b/i,
       /\beveryone(?:'s|’s| is| gets)? approved\b/i,
       /\b100% approval\b/i,
-      /\bno credit checks?\b/i,
+      /\bno credit[\s-]checks?\b/i,
+      /\b(?:we )?(?:don(?:'|’)t|do not|won(?:'|’)t) check your credit\b(?! (?:score )?(?:without|until|unless))/i,
+      /\bwe never say no\b/i,
       /\bguaranteed (?:(?:personal )?loans?|acceptance|credit)\b/i,
       /\bapproval (?:for (?:any|all|every)(?:one| applicant)?(?: credit)?(?: score| history| type)?s?\b|(?:is|comes) (?:a )?(?:sure thing|certain|assured)\b)/i,
       /\b(?:any|all) credit scores? (?:are )?(?:approved|accepted)\b/i,
@@ -392,7 +405,7 @@ const mortPrequalWording: CodeRule = ({ text }) => {
 };
 
 const mortNmls: CodeRule = ({ text }) =>
-  /\bNMLS\b[\s#:.]*(?:(?:ID|No|number)[\s#:.]*)?\d{3,}/i.test(text)
+  /\bNMLS\b[\s#:.]*(?:(?:ID|No|number)[\s#:.]*)?(?!0+(?!\d))\d{3,}/i.test(text)
     ? []
     : absent("NMLS ID", "The ad does not show ClearPath's NMLS ID.", "NMLS ID #000123");
 
@@ -532,7 +545,7 @@ const offerMatch: CodeRule = ({ text, offer, product }) => {
 const fdicMisuse: CodeRule = ({ text }) =>
   matchSentences(
     text,
-    [/\bFDIC[\s-]insured\b/i, /\bmember,? FDIC\b/i, /\binsured by (?:the )?FDIC\b/i, /\bFDIC insurance\b/i, /\b(?:backed|protected|guaranteed) by (?:the )?FDIC\b/i, /\b(?:insured|backed|protected|guaranteed) by (?:the )?Federal Deposit Insurance\b(?: Corporation)?/i],
+    [/\bFDIC[\s-]insured\b/i, /\bmember,? FDIC\b/i, /\binsured by (?:the )?FDIC\b/i, /\bFDIC insurance\b/i, /\b(?:backed|protected|guaranteed) by (?:the )?FDIC\b/i, /\b(?:insured|backed|protected|guaranteed) by (?:the )?Federal Deposit Insurance\b(?: Corporation)?/i, /\bFDIC-backed\b/i, /\bfederally[\s-]insured\b/i],
     /\b(?:not|never|isn't|isn’t|aren't|aren’t)\s+$/i,
     (_sentence, match) => ({
       quote: match,

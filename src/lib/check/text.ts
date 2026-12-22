@@ -81,7 +81,7 @@ const UNITS = "zero one two three four five six seven eight nine ten eleven twel
 const TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split(" ");
 const WORD = `(?:${[...TENS, ...UNITS, "hundred", "thousand"].sort((a, b) => b.length - a.length).join("|")})`;
 const NUMBER_WORDS = new RegExp(
-  String.raw`\b${WORD}(?:[\s-]${WORD})*(?:\s+point(?:\s+(?:${UNITS.slice(0, 10).join("|")}))+)?(?=[\s-]*(?:%|(?:percent|months?|years?|dollars?|weeks?|days?|payments?|monthly|weekly|a month|a week)\b))`,
+  String.raw`\b${WORD}(?:[\s-]${WORD})*(?:\s+point(?:\s+(?:${UNITS.slice(0, 10).join("|")}))+)?(?=[\s-]*(?:%|(?:percent|per cent|pct|months?|years?|dollars?|weeks?|days?|payments?|monthly|weekly|a month|a week)\b))`,
   "gi",
 );
 

@@ -12,7 +12,8 @@ export function PassedChecks({ rules, notFullyChecked = [] }: { rules: PassedRul
       ) : null}
       {rules.length > 0 ? (
         <details className="rounded-lg border border-line bg-surface px-4 py-3">
-          <summary className="font-medium text-ink">Passed checks ({rules.length})</summary>
+          <summary className="font-medium text-ink">No match found ({rules.length})</summary>
+          <p className="mt-2 text-sm text-muted">These rules were checked and nothing matched. A reviewer still decides.</p>
           <RuleList rules={rules} />
         </details>
       ) : null}

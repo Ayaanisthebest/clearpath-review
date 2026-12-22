@@ -132,6 +132,18 @@ async function main() {
   }
   ok("an ad filed under the wrong product gets a high finding and is not low risk");
 
+  for (const [text, id] of [
+    ["Interest of 5.99 per cent.", "REGZ-APR-TERM"],
+    ["Rates from 5.99 pct.", "OFFER-MATCH"],
+    ["APR as low as 3.99. Our APR starts at 4.", "OFFER-MATCH"],
+    ["Zero credit checks. We don't check your credit.", "UDAAP-GUARANTEED"],
+    ["Federally insured lending.", "FDIC-MISUSE"],
+  ]) assert(codeOn(text, "personal_loan").has(id), text);
+  assert(codeOn("Only 3% down.", "mortgage_prequal").has("REGZ-CLOSED-TRIGGER"));
+  assert(codeOn("NMLS 000", "mortgage_prequal").has("MORT-NMLS"));
+  assert(!codeOn("NMLS ID #000123", "mortgage_prequal").has("MORT-NMLS"));
+  ok("per cent, pct, bare APR figures, down payments and placeholder ids are caught");
+
   // Quotes start and end on word boundaries, whatever the numbers and punctuation around them.
   {
     const quotesFor = (text: string, product: Product, ruleId: string) => {
