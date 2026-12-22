@@ -209,3 +209,11 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Applied fixes** are marked "Fix applied, not yet re-checked" until a new check; the list itself only changes then.
 - **Uploads with no title** and no typed text are renamed from the words the check read (`src/app/submit/title-from-file.ts`), which adds a `details_changed` event.
 - **Slow checks:** `CheckProgress` changes its message after 20 seconds.
+
+## Reviewer progress and throughput
+
+- **Progress strip** (queue, `src/lib/reviewer-stats.ts`): decisions today and since Monday; ads this reviewer decided today, with a bar of how many of those waiting at 00:00 they have decided; beside it, approvals of the last 30 days reopened for any reason but an offer change, and the share of answered findings dismissed. Days are UTC. There is no "minutes to decide": no event records a review being opened.
+- **Dashboard pace:** decisions per reviewer per day = decisions in the last 7 or 30 calendar days ÷ (reviewers with a decision in the last 30 days × Mondays to Fridays in the window). Working days to clear = queue × working days ÷ team decisions, over 30 days, rounded up, ignoring new arrivals.
+- **AI banner** (`components/review/check-banner.ts`) tells "not attempted" from "failed" and "not set up" by the words `run-check.ts` records. `verify:review` fails if those words change there.
+- **Offer changes:** the Re-reviews lane groups ads reopened by the same change, and after a decision the next ad comes from the same group.
+- **`verify:review`** also starts a second server on a database with a changed offer. It blanks the AI keys, so `.env.local` is not used.
