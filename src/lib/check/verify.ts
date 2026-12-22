@@ -1,6 +1,6 @@
 /** Checks the model's output against what it was given (SPEC section 7 steps 5 and 6). */
 import { DISGUISE_REASON } from "./code-rules";
-import { findQuote, quotesOverlap, wordsKey } from "./text";
+import { findQuote, hasPlaceholder, quotesOverlap, wordsKey } from "./text";
 import type { AiFinding, CandidateFinding, Severity } from "../types";
 
 /** A finding not yet saved. `missingFact` is used to word a withheld fix, and never stored. */
@@ -48,13 +48,68 @@ function withoutCopiedText(finding: Candidate, content: string): Candidate {
   return { ...finding, suggestedFix: removable ? "" : null };
 }
 
+/** Seeded rules whose answer to a breach is to stop saying it. */
+const PROHIBITIONS = new Set(
+  "UDAAP-GUARANTEED UDAAP-PREAPPROVED FDIC-MISUSE UDAAP-URGENCY UDAAP-NO-FEES UDAAP-MISLEADING-SAVINGS FAIR-LENDING-EXCLUSION MORT-GOV-AFFILIATION".split(" "),
+);
+
+type SuppliedRule = {
+  id: string;
+  severity: Severity;
+  type?: string;
+  name?: string;
+  requirement?: string;
+  goodExample?: string;
+};
+
+const forbids = (rule: SuppliedRule) =>
+  PROHIBITIONS.has(rule.id) || (rule.type === "house" && /\b(?:never|do not|don['’]t|must not|no)\b/i.test(`${rule.name} ${rule.requirement}`));
+
+/** Words that carry no claim of their own. */
+const PLAIN_WORDS = new Set(
+  "a an the and or but of to for in on with at by from your you our we us is are be it its this that these as so more see check whether how what apply application prequalify prequalification qualify qualified approval approve approved eligible eligibility credit history income loan borrow borrower rate card mortgage term apr personal option today now learn clearpath financial fee origination applie".split(" "),
+);
+/** Wording that limits a claim: a fix holding it is a disclosure, not a new promise. */
+const HEDGE = /\b(?:may|might|could|can|if|depends?|depending|subject|not|vary|varies|typical(?:ly)?|usually)\b/i;
+
+const stems = (text: string) => wordsKey(text).split(" ").map((word) => word.replace(/(?<=..)s$/, ""));
+
+/** Whether the quoted words stand alone, so that taking them out leaves whole sentences. */
+function standsAlone(content: string, [start, end]: [number, number]): boolean {
+  return (
+    /(?:^|[.!?;:,\n])[ \t"“'‘]*$/.test(content.slice(0, start)) &&
+    (/[.!?]["”'’]?$/.test(content.slice(start, end)) || /^[ \t"”'’]*(?:$|[.!?;,\n])/.test(content.slice(end)))
+  );
+}
+
+/**
+ * The model tends to "fix" a claim it should drop with a new one: "free money" becomes
+ * "extra cash". Where the rule says not to say something, a fix that brings in new words,
+ * with no figure and nothing limiting it, becomes a removal, or is withheld when removing
+ * the words would break the sentence.
+ */
+function withoutNewClaims(finding: Candidate, asked: string | null, rule: SuppliedRule, content: string): Candidate {
+  if (!finding.quote) return finding;
+  const fix = finding.suggestedFix;
+  // An empty string from the model asks for removal.
+  if (asked !== "") {
+    // A fix waiting on a fact (a blank, or one the model named) is withheld and explained later.
+    if (!fix || !forbids(rule) || finding.missingFact || hasPlaceholder(fix) || /\d/.test(fix) || HEDGE.test(fix)) return finding;
+    const known = new Set(stems(`${content} ${rule.requirement ?? ""} ${rule.goodExample ?? ""}`));
+    if (stems(fix).every((word) => known.has(word) || PLAIN_WORDS.has(word))) return finding;
+  }
+  const range = findQuote(content, finding.quote);
+  if (range && standsAlone(content, range)) return { ...finding, suggestedFix: "" };
+  return { ...finding, suggestedFix: null, reason: `${finding.reason} Take these words out and reword the sentence.` };
+}
+
 /**
  * Keeps only findings for supplied rules, with a quote that is really in the ad (or no
  * quote at all), that the code checks or an earlier finding have not already reported.
  */
 export function verifyFindings(
   found: AiFinding[],
-  supplied: { id: string; severity: Severity }[],
+  supplied: SuppliedRule[],
   content: string,
   codeFindings: CandidateFinding[],
 ): Verified {
@@ -89,7 +144,7 @@ export function verifyFindings(
       out.droppedDuplicate++;
       continue;
     }
-    out.findings.push(withoutCopiedText(finding, content));
+    out.findings.push(withoutCopiedText(withoutNewClaims(finding, item.suggested_fix?.trim() ?? null, rule, content), content));
   }
   return out;
 }

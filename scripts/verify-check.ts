@@ -571,6 +571,28 @@ async function main() {
   }
   ok("review inputs: evasions are caught, listed misses flagged, listed false alarms quiet");
 
+  // A claim to be dropped is not swapped for another, and AI wording is marked as a draft
+  {
+    const { verifyFindings } = await import("../src/lib/check/verify");
+    const { isDraftWording } = await import("../src/lib/check/text");
+    const house = { id: "HOUSE-FREE", severity: "high" as const, type: "house", name: "Never say free money", requirement: 'Do not call a loan "free money".', goodExample: "Borrow what you need" };
+    const fixFor = (content: string, quote: string, suggested: string | null) =>
+      verifyFindings([{ ...finding("HOUSE-FREE", quote), suggested_fix: suggested }], [house], content, []).findings[0];
+    const mid = fixFor("Get free money today.", "free money", "extra cash");
+    assert.equal(mid.suggestedFix, null);
+    assert.match(mid.reason, /Take these words out/);
+    assert.equal(fixFor("Free money! See if you prequalify.", "Free money!", "Extra cash!").suggestedFix, "");
+    assert.equal(fixFor("Apply now. Free money.", "Free money.", "").suggestedFix, "");
+    for (const kept of ["See if you prequalify", "Borrow what you need", "Rates depend on your credit history"]) {
+      assert.equal(fixFor("Get free money today.", "Get free money today", kept).suggestedFix, kept);
+    }
+    assert(isDraftWording({ origin: "ai", suggestedFix: "See if you prequalify" }));
+    for (const not of [{ origin: "ai", suggestedFix: "" }, { origin: "ai", suggestedFix: null }, { origin: "code", suggestedFix: "x" }]) {
+      assert(!isDraftWording(not));
+    }
+  }
+  ok("vague replacement claims become removals; AI wording is marked as a draft");
+
   // Words split apart are matched, and quoted in the ad's own characters
   {
     const spelled = runCodeRules({ text: "G U A R A N T E E D  A P P R O V A L today", product: "personal_loan", offer: null }, rules);

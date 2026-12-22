@@ -46,7 +46,7 @@ export function defaultProvider(): AiProvider | null {
 }
 
 /** Change this when the prompt or schema changes, so cached results are not reused. */
-export const PROMPT_VERSION = 4;
+export const PROMPT_VERSION = 5;
 
 // Property order matters: the docs advise against ending an array item on long free text.
 const findingSchema = z.object({
@@ -104,7 +104,7 @@ How to assess:
 - Judge meaning, not only set phrases: "your approval is a sure thing" is a guaranteed approval claim. A statement that denies the claim ("approval is not guaranteed") is not a breach.
 - quote is copied word for word from the ad: the smallest phrase that carries the claim, not the whole sentence. Leave out joined clauses that make a different claim, so that quotes for different rules do not overlap. Use "" only when the problem is that something is absent, and then name it in missing_element.
 - reason is one plain sentence that a marketer can understand.
-- suggested_fix is replacement wording for the quote, or wording to add when quote is "". It must be finished ad copy that can be published as it stands: never leave a blank, a bracketed slot, a template marker or a stand-in for a value to be filled in later. A fix may only remove or soften words, or add a disclosure using figures given in offer_terms. Never add a fact of your own: no rates, fees, amounts, dates, deadlines, comparisons, surveys, sources, licence numbers, addresses or claims such as "fixed". Figures and names in the rules' examples are illustrations, not facts about this ad.
+- suggested_fix is replacement wording for the quote, or wording to add when quote is "". It must be finished ad copy that can be published as it stands: never leave a blank, a bracketed slot, a template marker or a stand-in for a value to be filled in later. A fix may only remove or soften words, or add a disclosure using figures given in offer_terms. When a rule says not to say something, remove the words (suggested_fix "") and do not swap in a synonym or a different claim. Never add a fact of your own: no rates, fees, amounts, dates, deadlines, comparisons, surveys, sources, licence numbers, addresses or claims such as "fixed". Figures and names in the rules' examples are illustrations, not facts about this ad.
 - When a correct fix needs a figure, take it from offer_terms. If offer_terms is null or does not contain that figure, or the fix needs any other fact you were not given, set suggested_fix to null and name what is missing in missing_fact, as a short phrase in plain words without any value, for example "the origination fee range" or "the real end date of this offer". Otherwise set missing_fact to null.
 - One finding per problem.
 

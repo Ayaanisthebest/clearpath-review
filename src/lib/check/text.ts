@@ -284,6 +284,13 @@ const PLACEHOLDER = /\[[^\]\n]*\]|\{[^}\n]*\}|<\s*[A-Za-z_…][^<>\n]{0,60}>|_{2
 
 export const hasPlaceholder = (text: string | null) => text !== null && PLACEHOLDER.test(text);
 
+/**
+ * True when the fix is wording an AI wrote, which the screen should label
+ * "Draft wording: check the facts". Removing words adds no facts, so it is not one.
+ */
+export const isDraftWording = (finding: { origin: string; suggestedFix: string | null }) =>
+  finding.origin === "ai" && !!offeredFix(finding)?.trim();
+
 /** The fix to show. Findings saved before the check refused blanks may still hold one. */
 export const offeredFix = (finding: { origin: string; suggestedFix: string | null }) =>
   finding.origin !== "reviewer" && hasPlaceholder(finding.suggestedFix) ? null : finding.suggestedFix;
