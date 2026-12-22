@@ -11,7 +11,7 @@ const MAX_RUN = 8;
 const MIN_ALIKE = 0.4;
 
 // A figure with its currency sign, separators and unit is one token: $40,000, 5.99%, $10k.
-const TOKEN = /\s+|[$€£]?\d+(?:[.,]\d+)*(?:%|[kKmM]\b)?|[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|./gsu;
+const TOKEN = /\s+|[$€£]?\d+(?:[.,]\d+)*(?:%|[kKmM]\b)?|[\p{L}\p{M}]+(?:['’-][\p{L}\p{M}]+)*|[\s\S]/gu;
 
 export function tokenize(text: string): string[] {
   return text.match(TOKEN) ?? [];
@@ -70,7 +70,7 @@ function inline(before: string, after: string): TextPart[] | null {
       : [
           ...(run.old ? [{ value: run.old, removed: true }] : []),
           // "7.99%" straight after a struck "5.99%" reads as one figure without a gap.
-          ...(run.old && run.new && !/^\s|\s$/.test(run.old) ? [{ value: " " }] : []),
+          ...(run.old && run.new && !/^\s|\s$/.test(run.old) ? [{ value: " ", added: true }] : []),
           ...(run.new ? [{ value: run.new, added: true }] : []),
         ],
   );
