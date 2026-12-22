@@ -1,0 +1,23 @@
+# dependencies
+/node_modules
+
+# next.js
+/.next*/
+/out/
+/build
+next-env.d.ts
+*.tsbuildinfo
+
+# local embedded Postgres
+/.pglite*/
+
+# env files (the example file is safe to commit)
+.env*
+!.env.example
+
+# misc
+.DS_Store
+*.pem
+npm-debug.log*
+.vercel
+/coverage

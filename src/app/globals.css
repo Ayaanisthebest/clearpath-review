@@ -1,0 +1,67 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens. Use these names instead of raw Tailwind colours:
+ *   canvas / surface / subtle   page, card and quiet backgrounds
+ *   ink / muted / line          text, secondary text, borders
+ *   accent                      the one accent colour: primary buttons, links, focus
+ *   high / medium / low         risk and severity, each with -soft and -line
+ *   positive                    approved and fixed
+ */
+@theme {
+  --color-canvas: #f6f7f9;
+  --color-surface: #ffffff;
+  --color-subtle: #eef1f5;
+  --color-ink: #17202c;
+  --color-muted: #566171;
+  --color-line: #dce1e8;
+  --color-line-strong: #87919f;
+
+  --color-accent: #1d4f91;
+  --color-accent-hover: #163e73;
+  --color-accent-soft: #e9f0f9;
+  --color-accent-line: #bcd0ea;
+
+  --color-high: #a82318;
+  --color-high-soft: #fdeeec;
+  --color-high-line: #f1beb8;
+  --color-medium: #8a5300;
+  --color-medium-soft: #fdf3df;
+  --color-medium-line: #edd09a;
+  --color-low: #4b5a67;
+  --color-low-soft: #edf1f3;
+  --color-low-line: #cdd6dc;
+  --color-positive: #1c6a43;
+  --color-positive-soft: #e8f5ed;
+  --color-positive-line: #b4dbc5;
+}
+
+@theme inline {
+  --font-sans: var(--font-geist-sans), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+@layer base {
+  :root {
+    color-scheme: light;
+  }
+  body {
+    background: var(--color-canvas);
+    color: var(--color-ink);
+  }
+  button:not(:disabled),
+  summary,
+  select:not(:disabled) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    * {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
