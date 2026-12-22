@@ -2,6 +2,7 @@
 
 import { Badge, SeverityBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { isDraftWording } from "@/lib/check/text";
 import { cn } from "@/lib/cn";
 import { FINDING_ORIGIN_LABELS } from "@/lib/labels";
 import type { FindingCardData } from "./types";
@@ -27,7 +28,7 @@ export function FindingCard({
   const fix = finding.suggestedFix;
   const removes = fix === "" && finding.quote !== "";
   // The AI wrote this wording, so its claims still need a person. Exact-check fixes don't.
-  const draftWording = finding.origin === "ai" && Boolean(fix);
+  const draftWording = isDraftWording(finding);
   return (
     <li
       id={`finding-${finding.id}`}
