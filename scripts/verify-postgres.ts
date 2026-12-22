@@ -270,7 +270,7 @@ async function mainFlows() {
   assert.equal((await asset(id)).state, "with_compliance");
 
   const fixText = `${BETTER_AD} Terms apply.`;
-  const offered = await call("approveWithFixAction", [{ ...(await at()), fixText }], review, "u_priya");
+  const offered = await call("approveWithFixAction", [{ ...(await at()), fixText, acknowledged: true }], review, "u_priya");
   assert(offered.nextHref, JSON.stringify(offered));
   assert.equal((await asset(id)).state, "fix_offered");
   assert.equal((await call("acceptFixAction", [id], ad, "u_maya")).error, null);
