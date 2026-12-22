@@ -1,0 +1,140 @@
+# Notes for developers
+
+`SPEC.md` is the source of truth. This file lists what the foundation provides and where it differs from the spec.
+
+## Running it
+
+| Command | What it does |
+|---|---|
+| `npm run dev` | Dev server. Uses an embedded Postgres in `./.pglite`, created and seeded on the first request. |
+| `npm run build`, `npm run lint`, `npm run typecheck` | Must pass. |
+| `npm run verify:foundation` | Checks the seed data and walks every state transition in a throwaway database. |
+| `npm run db:generate` | Writes a new migration to `drizzle/` after a change to `src/db/schema.ts`. |
+
+**Two servers at once:** only one process may open a PGlite folder, and Next allows one dev server per build folder. When working in parallel, give each its own:
+`PGLITE_DIR=.pglite-b NEXT_DIST_DIR=.next-b npm run dev -- -p 3002`. Next then adds the new folder to `include` in `tsconfig.json`; don't commit that change.
+
+**After a schema change**, restart the dev server: migrations run once per process.
+
+## Conventions
+
+- **State changes go through `workflow.ts` only.** Rule failures throw `WorkflowError` with a message written for the user. Next hides error messages from server actions in production, so catch it and return `error.message`.
+- `workflow.ts` and `queries.ts` open the database themselves. Call `await ensureDb()` before using `db` directly.
+- Inside `db.transaction(async (tx) => ...)` use `tx` for everything, including `logEvent(input, tx)`. Using `db` there hangs on PGlite.
+- `db.execute()` returns different shapes on the two drivers. Use the query builder for reads.
+- Call `revalidatePath` after a mutation. Every page is rendered per request (`force-dynamic` in the root layout).
+- `types.ts`, `labels.ts`, `access.ts`, `cn.ts` and `components/ui/**` are safe in client components. `RoleNotice`, `TopBar` and anything importing `queries.ts`, `workflow.ts` or `session.ts` are server only.
+- State events (`STATE_EVENT_TYPES`) always carry `detail.from` and `detail.to`. Compute time-in-state from those.
+- Colours are tokens in `globals.css`: `canvas surface subtle ink muted line accent high medium low positive`, with `-soft` and `-line` variants. Use those rather than raw Tailwind colours.
+
+### Finding statuses
+
+- `open`: nobody has decided. `agreed`: the reviewer confirmed it. `dismissed`: the reviewer rejected it. `fixed_by_submitter`: it is gone from the next version.
+- For the submitter, "open findings" means open **plus** agreed: use `unresolvedFindings`. For the reviewer use `openFindings`.
+- After `acceptFix`, the new version has no check run and no findings, so `latestCheckRun` is null. Findings on the version before it stay `agreed`.
+
+### Seeded check runs
+
+They have `model = "seeded-demo"` (`SEEDED_MODEL` in `src/db/seed-story.ts`) because no model produced them. **The cache in SPEC section 7 step 12 must skip these**, or pasting a seeded ad would return canned results.
+
+## Exports
+
+### `src/lib/workflow.ts`
+
+`Actor` is `{ assetId: string; actorId: string }`.
+
+| Function | Transition |
+|---|---|
+| `createAsset(input): Promise<{ asset, version }>` | New `draft` with version 1. Input: `actorId, title, product, channel, audience, placement, launchDate, offerId?, contentText, fileMime?, fileData?` |
+| `createVersion(Actor & { contentText, fileMime?, fileData?, note? }): Promise<{ asset, version, created }>` | Saves an edit. Keeps the state in `draft`, `changes_requested` and `fix_offered`; moves `approved` to `needs_re_review`. `created` is false if nothing changed. Keeps the file unless `fileData` is passed |
+| `updateAssetUse(Actor & Partial<AssetUse>): Promise<Asset>` | Changes product, channel, audience or placement. Moves `approved` to `needs_re_review` |
+| `submitAsset(Actor): Promise<Asset>` | `draft` to `with_compliance` |
+| `resubmit(Actor): Promise<Asset>` | `changes_requested` to `with_compliance`. Needs a newer version than the one reviewed |
+| `acceptFix(Actor): Promise<{ asset, version }>` | `fix_offered` to `approved`, with a new version authored by the reviewer |
+| `declineFix(Actor): Promise<Asset>` | `fix_offered` to `with_compliance`. Needs the submitter's own newer version |
+| `approve(Actor & { note? }): Promise<Asset>` | `with_compliance` or `needs_re_review` to `approved`. Fails with open or agreed findings |
+| `approveWithFix(Actor & { fixText, note? }): Promise<Asset>` | Same states to `fix_offered`. `fixText` is the full ad text |
+| `requestChanges(Actor & { note? }): Promise<Asset>` | Same states to `changes_requested`. Needs a note or an agreed finding |
+| `reopenForReReview({ assetId, actorId \| null, summary, detail? }): Promise<Asset>` | `approved` to `needs_re_review` without an edit, for example after an offer change |
+| `logEvent({ assetId, versionId?, actorId \| null, type, summary, detail? }, tx?): Promise<void>` | Writes one audit event |
+| `class WorkflowError` | A rule was broken. The message is safe to show |
+
+None of these run a check. Call `runCheck(version.id)` after `createAsset`, `createVersion` and `updateAssetUse`.
+
+### `src/lib/queries.ts`
+
+| Function | Returns |
+|---|---|
+| `getAssetDetail(assetId): Promise<AssetDetail \| null>` | Ad, submitter, partner, offer, current and last reviewed version, findings with rules, latest check run, decisions, approval |
+| `getAssetsForSubmitter(user): Promise<AssetListItem[]>` | The ads this marketer or affiliate may see, "Waiting on you" first |
+| `getQueueLanes(): Promise<QueueLanes>` | `needs_review`, `re_reviews`, `fast_track`, `waiting_on_marketing`, sorted by risk and launch date |
+| `getQueueLane(asset): QueueLane \| null` | The lane one ad belongs to |
+| `getNextInQueue(excludeAssetId?): Promise<AssetListItem \| null>` | Next ad to review, or null when the queue is clear |
+| `getFindingsForVersion(versionId): Promise<FindingWithRule[]>` | Findings with their rules, most severe first |
+| `getLatestCheckRun(versionId): Promise<CheckRun \| null>` | Latest check of a version |
+| `getVersion(versionId): Promise<AssetVersion \| null>` | One version with its file |
+| `getVersionsForAsset(assetId): Promise<VersionWithAuthor[]>` | All versions, newest first, without file data |
+| `getEventsForAsset(assetId): Promise<EventWithActor[]>` | History, newest first |
+| `getDecisionsForAsset(assetId): Promise<DecisionWithReviewer[]>` | Decisions, newest first |
+| `getApprovalRecord(assetId): Promise<ApprovalRecord \| null>` | What the current approval covers |
+| `getRulesWithUsage(): Promise<RuleWithUsage[]>` | Rules with guidance, times flagged and dismiss rate |
+| `getOffers(product?): Promise<Offer[]>`, `getOffer(offerId): Promise<Offer \| null>` | Offers |
+| `getApprovedAssetsForOffer(offerId): Promise<Asset[]>` | Ads to reopen when an offer changes |
+| `getPartnerTrackRecords(): Promise<PartnerTrackRecord[]>`, `getPartnerTrackRecord(partnerId): Promise<PartnerTrackRecord \| null>` | Ads sent and first-pass rate |
+| `getUser(userId): Promise<User \| null>`, `getUsersByIds(ids): Promise<User[]>` | Users |
+
+`AssetListItem` has `asset, submitterName, partner, openFindings, unresolvedFindings, stateSince`.
+
+### `src/lib/session.ts` and `src/lib/session-actions.ts`
+
+| Function | Purpose |
+|---|---|
+| `getCurrentUser(): Promise<User>` | User from the `cp_user` cookie, Maya by default |
+| `getHomePath(role): string` | `/queue` or `/ads` |
+| `USER_COOKIE`, `DEFAULT_USER_ID`, `REVIEWER_ID`, `SWITCHABLE_USER_IDS` | Constants |
+| `switchUserAction(formData): Promise<void>` | Server action. Fields `userId` and optional `redirectTo` |
+| `resetDemoDataAction(): Promise<void>` | Server action. Restores the seed data |
+
+### `src/lib/labels.ts`
+
+| Export | Purpose |
+|---|---|
+| `STATE_INFO: Record<AssetState, StateInfo>` | The table in SPEC section 5 |
+| `getStateLabel(state, role): string` | State label for this role |
+| `getBallLabel(state): string` | "Submitter", "Reviewer" or "Nobody" |
+| `hasTheBall(state, role): boolean` | Whether this role has to act |
+| `getPrimaryAction(state, role): string \| null` | Text of the one primary button |
+| `getNextStep(state, role): string` | One sentence on what happens next |
+| `isReviewer(role): boolean` | Role check |
+| `getSourceLabel(source, partnerName?): string` | "Affiliate: RateCompare" or "ClearPath marketing" |
+| `formatDate(value)`, `formatDateTime(value)`, `formatDuration(ms)`, `formatLaunch(launchDate, now?)`: `string` | Dates in UTC, "3 days", "Launches in 3 days" |
+| `daysUntil(launchDate, now?): number` | Days until launch, negative once passed |
+| `PRODUCT_LABELS`, `CHANNEL_LABELS`, `SEVERITY_LABELS`, `RISK_LABELS`, `ROLE_LABELS`, `FINDING_STATUS_LABELS`, `DECISION_LABELS`, `RULE_TYPE_LABELS`, `CHECK_KIND_LABELS`, `PARTNER_STATUS_LABELS` | Display names |
+
+### Other helpers
+
+- `src/lib/access.ts`: `canAccessAsset(user, asset): boolean`
+- `src/lib/rules/select-rules.ts`: `ruleApplies(rule, ad): boolean`, the rule selection in SPEC section 6
+- `src/lib/content-hash.ts`: `contentHash(text, fileData?)`, `normaliseText(text)`
+- `src/lib/approval.ts`: approval code, expiry and record
+- `src/db/seed.ts`: `seedDatabase(db)`, `resetDatabase(db)`, `buildSeedData(now?)`
+- `components/ui`: `Button`, `ButtonLink`, `SubmitButton`, `Card*`, `Badge`, `SeverityBadge`, `RiskBadge`, `StateBadge`, `AffiliateBadge`, `Field`, `Input`, `Textarea`, `Select`, `toOptions`, `Dialog`, `ConfirmButton`, `Tabs`, `EmptyState`, `Table`, `Td`
+- `components/layout`: `PageHeader`, `StatusBanner`, `RoleNotice`, `SwitchUserButton`
+
+## Deviations and assumptions
+
+- **Landing page.** SPEC section 8 says both that `/` redirects to `/submit` on a first visit and that `/` shows a landing panel. It shows the panel; the marketer button goes to `/submit`.
+- **Server actions** live in `session-actions.ts`, not `session.ts`, because client components can only import actions from a `"use server"` file.
+- **Extra workflow functions:** `createAsset` and `updateAssetUse`, needed for the first submission and for "product/channel/audience/placement changed".
+- **Declining a fix** is two steps, `createVersion` then `declineFix`, so that the check can run on the new text before it is submitted.
+- **Approval record.** The covered use, content hash and reviewer are stored in the approval event's `detail.approval`, since the `assets` table in the spec has no columns for them. When an approved ad is reopened, its approval code, expiry and approved version are cleared; the history keeps them.
+- **First-pass rate** is the share of decided ads whose first decision was a plain approval. "Approve with a fix" does not count.
+- **Times flagged** counts a problem once, even when it is carried into later versions.
+- **Reset demo data** keeps `usage_counters`, so a reset does not lift the AI rate limits or reuse approval codes.
+- **Offer terms** also have `origination_fee_min` and `term_months_min`, so the ranges in the summaries can be checked. `term_months` is the maximum.
+- **`OFFER-MATCH`** is left out of the rules checked when no offer is linked.
+- **Overlapping rules:** `UDAAP-PREAPPROVED` covers loans and cards only, because `MORT-PREQUAL-WORDING` covers the same words for mortgages.
+- **Rules without a link:** `UDAAP-URGENCY` and `UDAAP-CREDIT-IMPACT` have `sourceUrl = null`, because the research notes give no page for the statute itself. House and system rules have no link either. Show the citation as plain text.
+- **Extra user:** Dan Whitlock (`u_dan`) owns the QuickCashDeals ads and is not in the switcher.
+- **`cacheComponents` and `partialPrefetching`**, which `create-next-app` turns on, are off. Every page depends on a cookie and live data.
+- **Vercel:** without `DATABASE_URL` the app stops with a clear error instead of trying to write an embedded database.
