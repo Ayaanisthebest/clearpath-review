@@ -166,7 +166,7 @@ export function AdWorkspace(props: WorkspaceProps) {
           {error}
         </p>
       ) : null}
-      {busy === "check" ? <CheckProgress ruleCount={props.ruleCount} /> : null}
+      {busy === "check" ? <CheckProgress ruleCount={props.ruleCount} hasFile={newFile || (Boolean(file) && !removeFile)} /> : null}
 
       {props.approval ? (
         <>

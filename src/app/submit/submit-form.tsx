@@ -42,6 +42,7 @@ export function SubmitForm({
   const [picked, setPicked] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [sample, setSample] = useState<string | null>(null);
+  const [hasFile, setHasFile] = useState(false);
 
   const set = (name: keyof typeof values) => (event: { target: { value: string } }) =>
     setValues((v) => ({ ...v, [name]: event.target.value }));
@@ -128,6 +129,7 @@ export function SubmitForm({
                 event.target.value = "";
                 setFileError("That file is over 4 MB. Choose a smaller one.");
               } else setFileError(null);
+              setHasFile(Boolean(event.target.value));
             }}
           />
         </Field>
@@ -184,7 +186,7 @@ export function SubmitForm({
             {state.error}
           </p>
         ) : null}
-        {pending ? <CheckProgress ruleCount={ruleCount} /> : null}
+        {pending ? <CheckProgress ruleCount={ruleCount} hasFile={hasFile} /> : null}
         <Button type="submit" size="lg" disabled={pending}>
           {pending ? "Checking…" : "Check my ad"}
         </Button>

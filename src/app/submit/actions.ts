@@ -9,6 +9,7 @@ import { getCurrentUser } from "@/lib/session";
 import { CHANNELS, PRODUCTS } from "@/lib/types";
 import { createAsset, WorkflowError } from "@/lib/workflow";
 import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT, deriveTitle } from "./defaults";
+import { titleFromFile } from "./title-from-file";
 
 export type SubmitState = { error: string | null };
 
@@ -52,6 +53,8 @@ export async function checkAdAction(_previous: SubmitState, formData: FormData):
     assetId = asset.id;
     // The draft is saved. If the check itself breaks, the ad page offers Re-check.
     await runCheck(version.id).catch((error) => console.error("Check failed:", error));
+    // An upload with nothing typed gets its title from what the check read.
+    if (!use.title && !text) await titleFromFile(asset.id, user.id);
   } catch (error) {
     if (error instanceof WorkflowError || error instanceof InputError) return { error: error.message };
     console.error(error);

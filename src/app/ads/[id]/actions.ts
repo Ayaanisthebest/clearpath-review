@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT } from "@/app/submit/defaults";
+import { titleFromFile } from "@/app/submit/title-from-file";
 import { canAccessAsset } from "@/lib/access";
 import { checkText, InputError, readUpload } from "@/lib/check/input";
 import { runCheck } from "@/lib/check/run-check";
@@ -67,6 +68,8 @@ export async function saveAction(assetId: string, formData: FormData): Promise<A
     // Rejects the states in which the ad can't be edited.
     ({ version } = await createVersion({ assetId, actorId: user.id, contentText, ...file }));
     if (!submit || !(await getLatestCheckRun(version.id))) await runCheck(version.id);
+    // A file whose first check read nothing may be readable now.
+    await titleFromFile(assetId, user.id);
     if (!submit) return;
 
     const actor = { assetId, actorId: user.id };
