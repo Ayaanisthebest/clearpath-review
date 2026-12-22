@@ -10,12 +10,15 @@ import { UserSwitcher } from "./user-switcher";
 const SUBMITTER_NAV: NavItem[] = [
   { href: "/submit", label: "Check an ad" },
   { href: "/ads", label: "My submissions" },
+  { href: "/approved", label: "Approved" },
 ];
 
 const REVIEWER_NAV: NavItem[] = [
   { href: "/queue", label: "Review queue", also: ["/review"] },
   { href: "/rules", label: "Rulebook" },
   { href: "/offers", label: "Offers" },
+  { href: "/partners", label: "Partners" },
+  { href: "/approved", label: "Approved" },
   { href: "/dashboard", label: "Throughput" },
 ];
 

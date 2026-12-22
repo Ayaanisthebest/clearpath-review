@@ -9,7 +9,7 @@ export type NavItem = { href: string; label: string; /** Other paths that belong
 export function NavLinks({ items }: { items: NavItem[] }) {
   const pathname = usePathname();
   return (
-    <nav aria-label="Main" className="-mx-1 flex gap-1 overflow-x-auto">
+    <nav aria-label="Main" className="-mx-1 flex flex-wrap gap-1">
       {items.map((item) => {
         const active = [item.href, ...(item.also ?? [])].some(
           (path) => pathname === path || pathname.startsWith(`${path}/`),
