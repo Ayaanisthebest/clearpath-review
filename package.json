@@ -14,6 +14,7 @@
     "verify:check": "tsx scripts/verify-check.ts",
     "verify:gemini": "tsx scripts/verify-gemini.ts",
     "verify:admin": "tsx scripts/verify-admin.ts",
+    "verify:partners": "tsx scripts/verify-partners.ts",
     "verify:review": "tsx scripts/verify-review.ts",
     "eval": "tsx scripts/eval.ts"
   },
