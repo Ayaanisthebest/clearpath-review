@@ -117,6 +117,61 @@ async function main() {
   );
   ok("code rules fire on non-compliant ads for each product and stay quiet on compliant ones");
 
+  // Quotes start and end on word boundaries, whatever the numbers and punctuation around them.
+  {
+    const quotesFor = (text: string, product: Product, ruleId: string) => {
+      const offer = offers.find((o) => o.product === product)!.terms;
+      const found = runCodeRules({ text, product, offer }, rules);
+      for (const f of found.filter((f) => f.quote)) {
+        const at = text.indexOf(f.quote);
+        assert(at !== -1, `${f.ruleId}: quote "${f.quote}" not in "${text}"`);
+        const before = text.slice(0, at);
+        const after = text.slice(at + f.quote.length);
+        const cut =
+          (/^\w/.test(f.quote) && /(?:\w|\d[.,]|\$)$/.test(before)) ||
+          (/\w$/.test(f.quote) && /^(?:\w|[.,]\d)/.test(after));
+        assert(!cut, `${f.ruleId}: quote "${f.quote}" cuts a word or number in "${text}"`);
+      }
+      return found.filter((f) => f.ruleId === ruleId).map((f) => [f.quote, f.suggestedFix]);
+    };
+    const one = (text: string, product: Product, ruleId: string, quote: string) =>
+      assert.equal(quotesFor(text, product, ruleId)[0]?.[0], quote, `${ruleId} on "${text}"`);
+
+    assert.deepEqual(
+      quotesFor("Borrow up to $40,000 with rates from 6.49% and payments of just $189 a month", "personal_loan", "REGZ-APR-TERM"),
+      [["rates from 6.49%", "rates from 6.49% APR"]],
+    );
+    one("Borrow up to $40,000 with rates from 6.49% and payments of just $189 a month", "personal_loan", "REGZ-CLOSED-TRIGGER", "payments of just $189 a month");
+    one("Loans to $1,000,000, rates as low as 6.49%.", "personal_loan", "REGZ-APR-TERM", "rates as low as 6.49%");
+    one("Low rates from 6.49% to 19.99% for $5,000+", "personal_loan", "REGZ-APR-TERM", "rates from 6.49% to 19.99%");
+    one("Borrow $40,000\nRates from 6.49%\nApply now", "personal_loan", "REGZ-APR-TERM", "Rates from 6.49%");
+    one("Get $2,500 at just 6.49 percent interest.", "personal_loan", "REGZ-APR-TERM", "just 6.49 percent");
+    assert.equal(quotesFor("Our rate is 1,000% today.", "personal_loan", "REGZ-APR-TERM")[0][0], "rate is 1,000%");
+    one("Only $1,189.50/mo for your project.", "personal_loan", "REGZ-CLOSED-TRIGGER", "$1,189.50/mo");
+    one("$189 monthly payments are easy.", "personal_loan", "REGZ-CLOSED-TRIGGER", "$189 monthly");
+    assert.match(
+      runCodeRules({ text: "$189 monthly payments at 9% APR.", product: "personal_loan", offer: null }, rules).find((f) => f.ruleId === "REGZ-CLOSED-TRIGGER")!.missingElement!,
+      /Repayment term/,
+      "a payment amount is not a number of payments",
+    );
+    one("Repay over 1.5 years, only with us.", "personal_loan", "REGZ-CLOSED-TRIGGER", "Repay over 1.5 years");
+    one("A $1,200 annual fee applies.", "credit_card", "REGZ-OPEN-TRIGGER", "$1,200 annual fee");
+    one("A 3% balance transfer fee applies.", "credit_card", "REGZ-OPEN-TRIGGER", "3% balance transfer fee");
+    one("The annual fee is $1,095 for members.", "credit_card", "OFFER-MATCH", "annual fee is $1,095");
+    one("Our annual fee of $95.50, no extras.", "credit_card", "OFFER-MATCH", "annual fee of $95.50");
+    one("An origination fee of 1.5% to 12% applies.", "personal_loan", "OFFER-MATCH", "origination fee of 1.5% to 12%");
+    assert.equal(
+      quotesFor("You're pre-approved for up to $40,000, today only.", "personal_loan", "UDAAP-PREAPPROVED")[0][1],
+      "See if you prequalify for up to $40,000.",
+    );
+    assert.equal(
+      quotesFor("You're pre-approved for up to $40k today.", "personal_loan", "UDAAP-PREAPPROVED")[0][1],
+      "See if you prequalify for up to $40k.",
+    );
+    assert.deepEqual(quotesFor("Spend $10,000% of nothing.", "credit_card", "REGZ-INTRO-RATE"), []);
+  }
+  ok("code rule quotes start and end on word boundaries, around commas, $, % and line breaks");
+
   // The seeded ads that have no seeded code findings must not get any from the code rules.
   const seeded = await db.select().from(t.assets);
   const seededFindings = await db.select().from(t.findings);
@@ -136,6 +191,8 @@ async function main() {
 
   assert.equal(applyFix("Was 15.99% now 5.99% today.", "5.99%", "7.99%"), "Was 15.99% now 7.99% today.");
   assert.equal(applyFix("Loans. Member FDIC. Apply.", "Member FDIC", ""), "Loans. Apply.");
+  assert.equal(applyFix("Was $40,000, fee $40.", "$40", "$50"), "Was $40,000, fee $50.");
+  assert.equal(applyFix("Up to 40,000 points.", "000 points", "x"), null);
   ok("apply fix replaces or removes the right words");
 
   // No API key

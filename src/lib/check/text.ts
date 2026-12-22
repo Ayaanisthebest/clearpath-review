@@ -38,18 +38,20 @@ export function foldText(text: string): string {
 
 /**
  * Where a quote sits in the text, ignoring case, spacing and quote style, as [start, end).
- * A match that does not cut a number in half wins ("5.99%" is not found inside "15.99%"
- * if it also stands alone). Null if the quote is not there.
+ * A match never cuts a number in half: "5.99%" is not found inside "15.99%", "000" not
+ * inside "40,000" and "$40" not at the start of "$40,000". Null if the quote is not there.
  */
 export function findQuote(text: string, quote: string): [number, number] | null {
   const needle = foldText(quote);
   if (!needle) return null;
   const { folded, map } = fold(text);
   const startsWithDigit = /^\d/.test(needle);
+  const endsWithDigit = /\d$/.test(needle);
+  const cutsNumber = (from: number) =>
+    (startsWithDigit && /(?:[\d.]|\d,)$/.test(folded.slice(Math.max(0, from - 2), from))) ||
+    (endsWithDigit && /^(?:\d|[.,]\d)/.test(folded.slice(from + needle.length, from + needle.length + 2)));
   let at = folded.indexOf(needle);
-  while (startsWithDigit && at > 0 && /[\d.]/.test(folded[at - 1])) {
-    at = folded.indexOf(needle, at + 1);
-  }
+  while (at !== -1 && cutsNumber(at)) at = folded.indexOf(needle, at + 1);
   if (at === -1) return null;
   return [map[at], map[at + needle.length - 1] + 1];
 }

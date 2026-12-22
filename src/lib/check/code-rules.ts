@@ -37,7 +37,14 @@ export function splitSentences(text: string): Sentence[] {
 }
 
 const APR = /\bAPRs?\b|annual percentage rate/i;
-const NUMBER = String.raw`\d+(?:\.\d+)?`;
+// A number read whole, so that a match never starts in the middle of one: not after a
+// digit, a decimal point or a thousands comma.
+const WHOLE = String.raw`(?<![\d.])(?<!\d,)`;
+const DIGITS = String.raw`(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?`;
+const NUMBER = String.raw`${WHOLE}(?:${DIGITS}|\.\d+)`;
+/** A dollar amount read to its end: "$40,000", "$189.50", "$40k". */
+const MONEY = String.raw`\$\s?${DIGITS}(?:[km]\b)?(?![\d]|[.,]\d)`;
+const toNumber = (figure: string) => Number(figure.replace(/,/g, ""));
 const DASH = String.raw`\s*(?:-|–|—|to)\s*`;
 const PERCENT = new RegExp(`(${NUMBER})\\s?(?:%|percent\\b)?(?:${DASH}(${NUMBER}))?\\s?(?:%|percent\\b)`, "gi");
 
@@ -69,8 +76,8 @@ function findRates(text: string): Rate[] {
         if (!RATE_CUE.test(sentence.text)) continue;
       }
       rates.push({
-        low: Number(match[1]),
-        high: match[2] === undefined ? null : Number(match[2]),
+        low: toNumber(match[1]),
+        high: match[2] === undefined ? null : toNumber(match[2]),
         figure: match[0],
         sentence,
         at: match.index,
@@ -80,12 +87,34 @@ function findRates(text: string): Rate[] {
   return rates;
 }
 
-/** The figure with a few words before it, so the quote reads on its own. */
+// Where a new phrase starts: punctuation followed by a space (so never the comma inside
+// "$40,000"), a bracket or bar, a spaced dash, or a joining word.
+const PHRASE_BREAK = /[,;:!?](?=\s)|[|()[\]•]|\s[-–—]\s|—|\b(?:with|and|plus|or|but)\s/gi;
+/** Words a rate phrase naturally starts with, best first. */
+const PHRASE_STARTS = [/\b(?:rates?|interest|financing|loans?)\b/gi, /\b(?:as low as|starting at|from|only|just)\b/gi];
+const MAX_LEAD_WORDS = 5;
+
+/**
+ * The shortest natural phrase ending in the figure, such as "rates from 6.49%". It always
+ * starts at the beginning of a word.
+ */
 function rateQuote(rate: Rate): string {
   const head = rate.sentence.text.slice(0, rate.at);
-  const clause = head.slice(Math.max(head.lastIndexOf(","), head.lastIndexOf(":"), head.lastIndexOf("|")) + 1);
-  const words = clause.trimStart().split(/(?<=\s)/).slice(-5).join("");
-  return `${words}${rate.figure}`;
+  let from = 0;
+  for (const match of head.matchAll(PHRASE_BREAK)) from = match.index + match[0].length;
+  const words = [...head.slice(from).matchAll(/\S+/g)].map((word) => from + word.index);
+  if (words.length === 0) return rate.figure;
+
+  const earliest = words[Math.max(0, words.length - MAX_LEAD_WORDS)];
+  let start = earliest;
+  for (const pattern of PHRASE_STARTS) {
+    const found = [...head.matchAll(pattern)].findLast((match) => match.index >= earliest);
+    if (found) {
+      start = found.index;
+      break;
+    }
+  }
+  return `${head.slice(start)}${rate.figure}`;
 }
 
 const pct = (n: number) => `${n}%`;
@@ -135,12 +164,24 @@ const regzAprTerm: CodeRule = ({ text }) =>
     return [{ quote, missingElement: "APR label", reason: "The ad gives a rate without calling it an APR.", suggestedFix: `${quote} APR` }];
   });
 
-const PAYMENT_AMOUNT = /\$\s?\d[\d,]*(?:\.\d+)?\s*(?:\/\s?mo(?:nth)?\b|a month\b|per month\b|each month\b|monthly\b)|\b(?:monthly )?payments? (?:of|as low as|from|just) \$\s?\d[\d,]*(?:\.\d+)?/i;
-const PAYMENT_COUNT = /\b\d+\s+(?:easy |low |equal |fixed )?(?:monthly )?payments\b/i;
+const PER_MONTH = String.raw`(?:\/\s?mo(?:nth)?|a month|per month|each month|monthly)\b`;
+const PAYMENT_AMOUNT = new RegExp(
+  [
+    String.raw`${MONEY}\s*${PER_MONTH}`,
+    String.raw`\b(?:monthly )?payments? (?:(?:of|as low as|from|starting at) )?(?:(?:just|only) )?${MONEY}(?:\s*${PER_MONTH})?`,
+  ].join("|"),
+  "i",
+);
+// Not after "$": "$189 monthly payments" is an amount, not a number of payments.
+const PAYMENT_COUNT = new RegExp(
+  String.raw`${WHOLE}(?<!\$\s?)\b\d+\s+(?:easy |low |equal |fixed )?(?:monthly )?payments\b`,
+  "i",
+);
+const PERIOD = String.raw`${WHOLE}(?<!\$\s?)\b\d+(?:\.\d+)?`;
 const REPAYMENT_PERIOD = new RegExp(
   [
-    String.raw`\b(?:terms?|repay(?:ment)?(?: period)?|pay (?:it )?(?:back|off)|loans?)\b[^.!?\n]{0,30}?\b\d+(?:${DASH}\d+)?[\s-](?:months?|years?)\b`,
-    String.raw`\b\d+[\s-](?:months?|years?)[\s-](?:terms?|loans?|repayment|mortgage|fixed)\b`,
+    String.raw`\b(?:terms?|repay(?:ment)?(?: period)?|pay (?:it )?(?:back|off)|loans?)\b[^.!?\n]{0,30}?${PERIOD}(?:${DASH}\d+)?[\s-](?:months?|years?)\b`,
+    String.raw`${PERIOD}[\s-](?:months?|years?)[\s-](?:terms?|loans?|repayment|mortgage|fixed)\b`,
     String.raw`\b(?:over|for up to|up to) \d+ months\b`,
   ].join("|"),
   "i",
@@ -170,7 +211,17 @@ const regzClosedTrigger: CodeRule = ({ text, offer }) => {
   ];
 };
 
-const CARD_COST = /\bno annual fee\b|\$\s?\d+(?:\.\d+)? annual fee\b|\bannual fee\b|\bbalance transfer fee\b|\bno (?:hidden )?fees\b|\$\s?\d+(?:\.\d+)? fee\b/i;
+const CARD_COST = new RegExp(
+  [
+    String.raw`\bno annual fee\b`,
+    String.raw`${MONEY} annual fee\b`,
+    String.raw`\bannual fee\b`,
+    String.raw`(?:${NUMBER}\s?% )?\bbalance transfer fee\b`,
+    String.raw`\bno (?:hidden )?fees\b`,
+    String.raw`${MONEY} fee\b`,
+  ].join("|"),
+  "i",
+);
 
 const regzOpenTrigger: CodeRule = ({ text, offer }) => {
   const trigger = CARD_COST.exec(text);
@@ -186,7 +237,7 @@ const regzOpenTrigger: CodeRule = ({ text, offer }) => {
   ];
 };
 
-const PROMO = /(?<![\d.])0\s?%|\bintro(?:ductory)?\b/i;
+const PROMO = /(?<![\d.])(?<!\d,)0\s?%|\bintro(?:ductory)?\b/i;
 const PROMO_PERIOD = /\b\d+\s+(?:months?|billing cycles?|days|years?)\b|\b(?:until|through) (?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
 const regzIntroRate: CodeRule = ({ text, offer }) => {
@@ -198,7 +249,7 @@ const regzIntroRate: CodeRule = ({ text, offer }) => {
   if (index === -1) return [];
   const first = sentences[index];
   const nearby = [first, sentences[index + 1]].filter(Boolean).map((s) => s.text).join(" ");
-  const goTo = [...nearby.matchAll(PERCENT)].some((m) => Number(m[1]) > 0) && APR.test(nearby);
+  const goTo = [...nearby.matchAll(PERCENT)].some((m) => toNumber(m[1]) > 0) && APR.test(nearby);
   const missing = [
     /\bintro(?:ductory)?\b/i.test(nearby) ? null : 'the word "intro"',
     PROMO_PERIOD.test(nearby) ? null : "how long the rate lasts",
@@ -248,7 +299,7 @@ const udaapPreapproved: CodeRule = ({ text }) =>
     [/\bpre-?\s?approv(?:ed|al)\b/i, /\byou(?:'re|’re| are| have been|'ve been|’ve been) (?:already )?approved\b/i, /\balready approved\b/i],
     /\b(?:not|if|once|when|after|until)\b[^,.]{0,12}$/i,
     (sentence) => {
-      const amount = /up to \$\s?\d[\d,]*/i.exec(sentence);
+      const amount = new RegExp(`up to ${MONEY}`, "i").exec(sentence);
       return {
         quote: sentence,
         missingElement: null,
@@ -324,6 +375,16 @@ const affDisclosure: CodeRule = ({ text }) =>
         "Advertiser disclosure: we are paid by ClearPath Financial when you apply through this page.",
       );
 
+// "$95 annual fee", "no annual fee", "annual fee of $1,200".
+const ANNUAL_FEE = new RegExp(
+  [
+    String.raw`\$\s?(${DIGITS}) annual fee\b`,
+    String.raw`\bno annual fee\b`,
+    String.raw`\bannual fee (?:is|of) \$\s?(${DIGITS})(?![\dkm]|[.,]\d)`,
+  ].join("|"),
+  "gi",
+);
+
 const offerMatch: CodeRule = ({ text, offer, product }) => {
   if (!offer) return [];
   const hits: CodeHit[] = [];
@@ -360,13 +421,13 @@ const offerMatch: CodeRule = ({ text, offer, product }) => {
   if (product === "credit_card") {
     for (const sentence of splitSentences(text)) {
       if (PROMO.test(sentence.text) && offer.intro_months !== undefined) {
-        const months = /\b(\d+)\s+months\b/i.exec(sentence.text);
+        const months = new RegExp(String.raw`${WHOLE}\b(\d+)\s+months\b`, "i").exec(sentence.text);
         if (months && Number(months[1]) !== offer.intro_months) {
           hit(months[0], `The ad says ${months[0]}, but the current intro period is ${offer.intro_months} months.`, `${offer.intro_months} months`);
         }
       }
-      for (const match of sentence.text.matchAll(/\$\s?(\d+) annual fee|\bno annual fee\b|annual fee (?:is|of) \$\s?(\d+)/gi)) {
-        const stated = Number(match[1] ?? match[2] ?? 0);
+      for (const match of sentence.text.matchAll(ANNUAL_FEE)) {
+        const stated = toNumber(match[1] ?? match[2] ?? "0");
         if (offer.annual_fee !== undefined && stated !== offer.annual_fee) {
           hit(match[0], `The ad says "${match[0]}", but the current annual fee is $${offer.annual_fee}.`, `$${offer.annual_fee} annual fee`);
         }
@@ -383,8 +444,8 @@ const offerMatch: CodeRule = ({ text, offer, product }) => {
       "gi",
     );
     for (const match of text.matchAll(fee)) {
-      const low = Number(match[1] ?? match[3]);
-      const high = match[2] === undefined ? null : Number(match[2]);
+      const low = toNumber(match[1] ?? match[3]);
+      const high = match[2] === undefined ? null : toNumber(match[2]);
       if (high === null ? low < min || low > max : low !== min || high !== max) {
         hit(match[0], `The fee in the ad does not match the current origination fee of ${range}.`, `origination fee of ${range}`);
       }
