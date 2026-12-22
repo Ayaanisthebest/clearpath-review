@@ -118,6 +118,20 @@ async function main() {
   );
   ok("code rules fire on non-compliant ads for each product and stay quiet on compliant ones");
 
+  // A card ad left on the default product must not come back clean.
+  {
+    const card = "Pay no interest for 18 months on the ClearPath Everyday Card. No annual fee. Unlimited 2% cash back on every purchase.";
+    assert(codeOn(card, "personal_loan").has("SYS-PRODUCT"));
+    assert(codeOn("Our mortgage makes home buying simple.", "personal_loan").has("SYS-PRODUCT"));
+    assert(!codeOn(card, "credit_card").has("SYS-PRODUCT"));
+    assert(!codeOn("Card balances piling up? See if you prequalify for one monthly payment.", "personal_loan").has("SYS-PRODUCT"));
+    assert(!codeOn("Pay off your credit card with a ClearPath loan.", "personal_loan").has("SYS-PRODUCT"));
+    const { asset, version } = await create(card);
+    await runCheck(version.id, { client: fake({}) });
+    assert.equal((await q.getAssetDetail(asset.id))!.asset.risk, "high");
+  }
+  ok("an ad filed under the wrong product gets a high finding and is not low risk");
+
   // Quotes start and end on word boundaries, whatever the numbers and punctuation around them.
   {
     const quotesFor = (text: string, product: Product, ruleId: string) => {

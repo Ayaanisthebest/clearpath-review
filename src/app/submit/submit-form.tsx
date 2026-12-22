@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Select, toOptions } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { CHANNEL_LABELS, MAX_FILE_BYTES, MAX_TEXT_CHARS, overLimitMessage, PRODUCT_LABELS } from "@/lib/labels";
+import { signalledProduct } from "@/lib/check/product";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import type { AssetSource, Channel, Product, Rule } from "@/lib/types";
 import { checkAdAction } from "./actions";
@@ -37,6 +38,8 @@ export function SubmitForm({
     launchDate: defaultLaunchDate,
     offerId: "",
   });
+  // Once the user picks a product, the pasted words no longer change it.
+  const [picked, setPicked] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
   const [sample, setSample] = useState<string | null>(null);
 
@@ -58,6 +61,7 @@ export function SubmitForm({
       offerId: offer?.id ?? "",
     });
     setSample(example.label);
+    setPicked(true);
   }
 
   function onSubmit(event: FormEvent<HTMLFormElement>) {
@@ -99,7 +103,15 @@ export function SubmitForm({
             autoFocus
             aria-describedby="text-hint"
             value={values.text}
-            onChange={set("text")}
+            onChange={(e) => {
+              const text = e.target.value;
+              const product = picked ? null : signalledProduct(text);
+              setValues((v) => ({
+                ...v,
+                text,
+                ...(product && product !== v.product ? { product, offerId: "" } : {}),
+              }));
+            }}
           />
         </Field>
         <Field label="Image or PDF" htmlFor="file" optional error={fileError} hint="PNG, JPEG, WebP or GIF, or a single-page PDF. Up to 4 MB.">
@@ -126,7 +138,10 @@ export function SubmitForm({
               name="product"
               options={toOptions(PRODUCT_LABELS)}
               value={values.product}
-              onChange={(e) => setValues((v) => ({ ...v, product: e.target.value as Product, offerId: "" }))}
+              onChange={(e) => {
+                setPicked(true);
+                setValues((v) => ({ ...v, product: e.target.value as Product, offerId: "" }));
+              }}
             />
           </Field>
           <Field label="Channel" htmlFor="channel">

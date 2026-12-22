@@ -2,7 +2,7 @@ import path from "node:path";
 import { sql } from "drizzle-orm";
 import type { PgDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import * as schema from "./schema";
-import { seedDatabase } from "./seed";
+import { ensureSystemRules, seedDatabase } from "./seed";
 
 export type Db = PgDatabase<PgQueryResultHKT, typeof schema>;
 /** The transaction handle passed to `db.transaction(async (tx) => ...)`. */
@@ -23,6 +23,7 @@ const SETUP_LOCK = 724_001;
 async function seedIfEmpty(database: Db) {
   const existing = await database.select({ id: schema.users.id }).from(schema.users).limit(1);
   if (existing.length === 0) await seedDatabase(database);
+  else await ensureSystemRules(database);
 }
 
 /**

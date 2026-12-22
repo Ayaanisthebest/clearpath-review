@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition, type ReactNode } from "react";
-import { acceptFixAction, leaveFindingAction, saveAction, type ActionResult } from "@/app/ads/[id]/actions";
+import { acceptFixAction, changeProductAction, leaveFindingAction, saveAction, type ActionResult } from "@/app/ads/[id]/actions";
 import { CheckNotice } from "@/components/findings/check-notice";
 import { FindingCard } from "@/components/findings/finding-card";
 import { PassedChecks, type PassedRule } from "@/components/findings/passed-checks";
@@ -12,8 +12,8 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { applyFix } from "@/lib/check/text";
-import { getNextStep, getPrimaryAction, MAX_FILE_BYTES, MAX_TEXT_CHARS, overLimitMessage } from "@/lib/labels";
-import type { AssetState, CheckStatus, Role } from "@/lib/types";
+import { getNextStep, getPrimaryAction, MAX_FILE_BYTES, MAX_TEXT_CHARS, overLimitMessage, PRODUCT_LABELS } from "@/lib/labels";
+import type { AssetState, CheckStatus, Role, Product } from "@/lib/types";
 import { CheckProgress } from "./check-progress";
 import { DiffView } from "./diff-view";
 import { HighlightedText } from "./highlighted-text";
@@ -28,6 +28,8 @@ export type WorkspaceProps = {
   file: { mime: string; url: string } | null;
   findings: FindingCardData[];
   passed: PassedRule[];
+  /** The product the words advertise, when the ad is filed under another. */
+  productSwitch: Product | null;
   notFullyChecked: PassedRule[];
   check: { status: CheckStatus; reason: string | null; ruleCount: number } | null;
   /** How many rules a new check would run. */
@@ -361,6 +363,15 @@ export function AdWorkspace(props: WorkspaceProps) {
             <p className="text-sm font-medium text-positive">
               This version fixed {props.fixedCount} {props.fixedCount === 1 ? "finding" : "findings"}.
             </p>
+          ) : null}
+          {props.productSwitch && (state === "draft" || state === "changes_requested") ? (
+            <Button
+              type="button"
+              disabled={pending || dirty}
+              onClick={() => run("check", () => changeProductAction(assetId, props.productSwitch!))}
+            >
+              Change to {PRODUCT_LABELS[props.productSwitch].toLowerCase()} and check again
+            </Button>
           ) : null}
           <ul className="space-y-3">
             {unresolved.map((finding) => (

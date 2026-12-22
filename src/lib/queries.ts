@@ -260,13 +260,15 @@ export type AssetListItem = {
   openFindings: number;
   /** Open plus agreed findings: what the submitter still has to fix. */
   unresolvedFindings: number;
+  /** True when the AI check ran successfully on the current version. */
+  aiChecked: boolean;
   /** When the ad entered its current state. */
   stateSince: Date;
 };
 
 async function getAssetList(): Promise<AssetListItem[]> {
   await ensureDb();
-  const [rows, counts, stateEvents] = await Promise.all([
+  const [rows, counts, stateEvents, runs] = await Promise.all([
     db
       .select({ asset: t.assets, submitterName: t.users.name, partner: t.partners })
       .from(t.assets)
@@ -281,8 +283,14 @@ async function getAssetList(): Promise<AssetListItem[]> {
       .select({ assetId: t.events.assetId, detail: t.events.detail, createdAt: t.events.createdAt })
       .from(t.events)
       .orderBy(asc(t.events.createdAt)),
+    db
+      .select({ versionId: t.checkRuns.versionId, status: t.checkRuns.status })
+      .from(t.checkRuns)
+      .orderBy(asc(t.checkRuns.createdAt)),
   ]);
 
+  // The latest run per version wins.
+  const checkStatus = new Map(runs.map((run) => [run.versionId, run.status]));
   const stateSince = new Map<string, Date>();
   for (const event of stateEvents) {
     if (event.detail.to) stateSince.set(event.assetId, event.createdAt);
@@ -293,6 +301,7 @@ async function getAssetList(): Promise<AssetListItem[]> {
       ...row,
       openFindings: own.find((c) => c.status === "open")?.n ?? 0,
       unresolvedFindings: own.reduce((sum, c) => sum + c.n, 0),
+      aiChecked: checkStatus.get(row.asset.currentVersionId) === "ok",
       stateSince: stateSince.get(row.asset.id) ?? row.asset.createdAt,
     };
   });
@@ -314,12 +323,16 @@ export const QUEUE_LANES = ["needs_review", "re_reviews", "fast_track", "waiting
 export type QueueLane = (typeof QUEUE_LANES)[number];
 export type QueueLanes = Record<QueueLane, AssetListItem[]>;
 
-export function getQueueLane(asset: Pick<Asset, "state" | "risk" | "lastReviewedVersionId">): QueueLane | null {
+export function getQueueLane(
+  asset: Pick<Asset, "state" | "risk" | "lastReviewedVersionId">,
+  /** A version only the code rules have read is never fast-tracked. */
+  aiChecked = true,
+): QueueLane | null {
   switch (asset.state) {
     case "with_compliance":
     case "needs_re_review":
       if (asset.lastReviewedVersionId) return "re_reviews";
-      return asset.risk === "low" ? "fast_track" : "needs_review";
+      return asset.risk === "low" && aiChecked ? "fast_track" : "needs_review";
     case "changes_requested":
     case "fix_offered":
       return "waiting_on_marketing";
@@ -332,7 +345,7 @@ export function getQueueLane(asset: Pick<Asset, "state" | "risk" | "lastReviewed
 export async function getQueueLanes(): Promise<QueueLanes> {
   const lanes: QueueLanes = { needs_review: [], re_reviews: [], fast_track: [], waiting_on_marketing: [] };
   for (const item of await getAssetList()) {
-    const lane = getQueueLane(item.asset);
+    const lane = getQueueLane(item.asset, item.aiChecked);
     if (lane) lanes[lane].push(item);
   }
   for (const items of Object.values(lanes)) {

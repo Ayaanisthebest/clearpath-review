@@ -973,6 +973,12 @@ async function insertAll(tx: Executor) {
   }
 }
 
+/** Adds system rules that a database seeded by an earlier release does not have yet. */
+export async function ensureSystemRules(database: Executor): Promise<void> {
+  const system = buildSeedData().rules.filter((rule) => rule.type === "system");
+  await database.insert(t.rules).values(system).onConflictDoNothing();
+}
+
 /** Fills an empty database with the demo data. */
 export async function seedDatabase(database: Db): Promise<void> {
   await database.transaction((tx) => insertAll(tx));

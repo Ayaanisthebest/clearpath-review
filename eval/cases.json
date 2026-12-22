@@ -670,6 +670,28 @@
       "expected": [
         "UDAAP-GUARANTEED"
       ]
+    },
+    {
+      "id": "pl-wrong-product-card",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Pay no interest for 18 months on the ClearPath Everyday Card. No annual fee. Unlimited 2% cash back on every purchase.",
+      "expected": [
+        "SYS-PRODUCT"
+      ]
+    },
+    {
+      "id": "pl-wrong-product-mortgage",
+      "product": "personal_loan",
+      "channel": "search",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Home buying made simple. Ask about our mortgage today.",
+      "expected": [
+        "SYS-PRODUCT"
+      ]
     }
   ]
 }

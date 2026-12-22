@@ -6,9 +6,9 @@ import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
 import { checkText, InputError, readUpload } from "@/lib/check/input";
 import { runCheck } from "@/lib/check/run-check";
-import { getAssetDetail, getLatestCheckRun } from "@/lib/queries";
+import { getAssetDetail, getLatestCheckRun, getOffers } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
-import { CHANNELS, PRODUCTS } from "@/lib/types";
+import { CHANNELS, PRODUCTS, type Product } from "@/lib/types";
 import {
   acceptFix,
   createVersion,
@@ -116,6 +116,25 @@ export async function saveDetailsAction(assetId: string, formData: FormData): Pr
     const updated = useChanged ? await updateAssetUse({ ...actor, ...use }) : asset;
     await updateAssetDetails({ ...actor, title, launchDate });
     if (useChanged) await runCheck(updated.currentVersionId);
+    revalidatePath("/queue");
+  });
+}
+
+/** The one-click answer to "this is filed under the wrong product": change it and check again. */
+export async function changeProductAction(assetId: string, product: Product): Promise<ActionResult> {
+  return attempt(assetId, async () => {
+    const { user, detail } = await asOwner(assetId);
+    const parsed = z.enum(PRODUCTS).safeParse(product);
+    if (!parsed.success) throw new InputError("Choose a product.");
+    // An offer belongs to one product. Link the new product's offer if one was linked before.
+    const offers = detail.asset.offerId ? await getOffers(parsed.data) : [];
+    const updated = await updateAssetUse({
+      assetId,
+      actorId: user.id,
+      product: parsed.data,
+      offerId: offers.length === 1 ? offers[0].id : null,
+    });
+    await runCheck(updated.currentVersionId);
     revalidatePath("/queue");
   });
 }

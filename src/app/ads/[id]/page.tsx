@@ -13,6 +13,7 @@ import * as t from "@/db/schema";
 import { DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
 import { ruleOutcomes } from "@/lib/check/checkers";
+import { productMismatch } from "@/lib/check/product";
 import { CHANNEL_LABELS, formatLaunch, getExpiryNotice, PRODUCT_LABELS } from "@/lib/labels";
 import { getAssetDetail, getEventsForAsset, getOffers, getVersionsForAsset } from "@/lib/queries";
 import { ruleApplies } from "@/lib/rules/select-rules";
@@ -118,6 +119,11 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                     : null
                 }
                 findings={findings}
+                productSwitch={
+                  findings.some((x) => x.status !== "dismissed" && detail.findings.find((d) => d.id === x.id)?.ruleId === "SYS-PRODUCT")
+                    ? productMismatch(currentVersion.contentText, asset.product)?.product ?? null
+                    : null
+                }
                 passed={listed(outcomes.passed)}
                 notFullyChecked={listed(outcomes.notFullyChecked)}
                 check={

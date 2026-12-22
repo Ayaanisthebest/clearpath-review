@@ -3,6 +3,7 @@
  * returning findings whose quote is taken word for word from the ad.
  */
 import type { CandidateFinding, OfferTerms, Product, Rule } from "../types";
+import { productMismatch } from "./product";
 import { findDisguised, findQuote, normaliseFigures, type Normalised } from "./text";
 
 export type CodeContext = {
@@ -566,6 +567,25 @@ const sysInjection: CodeRule = ({ text }) =>
     suggestedFix: "",
   }));
 
+const NOUN: Record<Product, string> = {
+  personal_loan: "personal loan",
+  credit_card: "credit card",
+  mortgage_prequal: "mortgage",
+};
+
+const sysProduct: CodeRule = ({ text, product }) => {
+  const mismatch = productMismatch(text, product);
+  if (!mismatch) return [];
+  return [
+    {
+      quote: mismatch.quote,
+      missingElement: null,
+      reason: `This looks like a ${NOUN[mismatch.product]} ad but it is filed as a ${NOUN[product]}, so the ${NOUN[mismatch.product]} rules were not applied.`.replace("credit card rules", "card rules"),
+      suggestedFix: null,
+    },
+  ];
+};
+
 /** Rules about phrases, which a line break must not split. */
 const PHRASE_RULES = new Set(["UDAAP-GUARANTEED", "UDAAP-PREAPPROVED", "MORT-PREQUAL-WORDING", "FDIC-MISUSE", "SYS-INJECTION"]);
 export const CODE_RULES: Record<string, CodeRule> = {
@@ -583,6 +603,7 @@ export const CODE_RULES: Record<string, CodeRule> = {
   "OFFER-MATCH": offerMatch,
   "FDIC-MISUSE": fdicMisuse,
   "SYS-INJECTION": sysInjection,
+  "SYS-PRODUCT": sysProduct,
 };
 
 /** True for a rule this file can check. Anything else goes to the AI. */
