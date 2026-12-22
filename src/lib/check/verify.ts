@@ -1,6 +1,6 @@
 /** Checks the model's output against what it was given (SPEC section 7 steps 5 and 6). */
 import { DISGUISE_REASON } from "./code-rules";
-import { findQuote, quotesOverlap } from "./text";
+import { findQuote, quotesOverlap, wordsKey } from "./text";
 import type { AiFinding, CandidateFinding, Severity } from "../types";
 
 /** A finding not yet saved. `missingFact` is used to word a withheld fix, and never stored. */
@@ -23,6 +23,30 @@ function overlapInAd(content: string, a: string, b: string): boolean {
 const sameProblem = (a: CandidateFinding, b: CandidateFinding, content: string) =>
   a.ruleId === b.ruleId &&
   (!a.quote || !b.quote || quotesOverlap(a.quote, b.quote) || overlapInAd(content, a.quote, b.quote));
+
+/** Rules whose fix adds or corrects a disclosure or figure, so removing the words is no answer. */
+const NEEDS_WORDING = /^(?:REGZ|MORT|EMAIL|AFF-DISCLOSURE|OFFER|ENDORSE)/;
+
+/**
+ * The model sometimes "fixes" a claim with words copied from elsewhere in the ad, which
+ * Apply fix would then print twice. Such a fix becomes a removal where the rule allows
+ * one, and is otherwise withheld.
+ */
+function withoutCopiedText(finding: Candidate, content: string): Candidate {
+  const fix = wordsKey(finding.suggestedFix ?? "");
+  if (!fix) return finding;
+  const range = finding.quote ? findQuote(content, finding.quote) : null;
+  // A fix that only keeps some of the quoted words is an edit, not a copy.
+  if (range && ` ${wordsKey(finding.quote)} `.includes(` ${fix} `)) return finding;
+  const before = ` ${wordsKey(range ? content.slice(0, range[0]) : content)} `;
+  const after = range ? ` ${wordsKey(content.slice(range[1]))} ` : "";
+  const adjacent = range !== null && (before.endsWith(` ${fix} `) || after.startsWith(` ${fix} `));
+  // One word, such as "prequalify", is ordinary reuse unless it sits right next to the quote.
+  const elsewhere = fix.includes(" ") && (before.includes(` ${fix} `) || after.includes(` ${fix} `));
+  if (!adjacent && !elsewhere) return finding;
+  const removable = range !== null && !finding.missingElement && !NEEDS_WORDING.test(finding.ruleId);
+  return { ...finding, suggestedFix: removable ? "" : null };
+}
 
 /**
  * Keeps only findings for supplied rules, with a quote that is really in the ad (or no
@@ -65,7 +89,7 @@ export function verifyFindings(
       out.droppedDuplicate++;
       continue;
     }
-    out.findings.push(finding);
+    out.findings.push(withoutCopiedText(finding, content));
   }
   return out;
 }

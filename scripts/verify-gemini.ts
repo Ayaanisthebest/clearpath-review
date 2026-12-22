@@ -242,6 +242,21 @@ async function main() {
     ok("placeholder forms are recognised");
   }
 
+  // A fix copied from the sentence next to the quote, as seen with the real model.
+  {
+    const ad = `Borrow before this offer disappears. No fees, period. Apply today. Ad ${++counter}.`;
+    mock.reply({
+      kind: "result",
+      result: answer({ findings: [{ ...finding("UDAAP-NO-FEES", "No fees, period."), suggested_fix: "Apply today." }] }),
+    });
+    const { version } = await create(ad, { offerId: null });
+    await runCheck(version.id, { ip: "copied" });
+    const [found] = (await q.getFindingsForVersion(version.id)).filter((f) => f.ruleId === "UDAAP-NO-FEES");
+    assert.equal(found.suggestedFix, "");
+    assert.equal(applyFix(ad, found.quote, found.suggestedFix!)!.match(/Apply today/g)!.length, 1);
+  }
+  ok("a fix copied from the neighbouring words becomes a removal");
+
   // Failures: each ends as ai_unavailable with the code findings kept.
   const fails = async (name: string, replies: Reply[], reason: string, requests: number, limits = {}) => {
     mock.reply(...replies);
