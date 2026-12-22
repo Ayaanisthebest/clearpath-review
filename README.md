@@ -214,3 +214,19 @@ Results are written to `eval/latest.json`.
 - **Partners** (reviewer): each affiliate's ads sent, first-pass rate, most-flagged rules, open and approved ads, and probation with a reason. A probation partner's open ads are high risk, so none is fast-tracked.
 - **Approved**: search approved wording by words in the ad, product, channel, partner or approval code. It shows what each approval covers. Submitters see only their own and can copy wording into a new check.
 - **CSV export** (reviewer): the approved library and the full review log, for the audit trail and for teams that work in Excel. There is no Excel import.
+
+## Checker changes, third pass
+
+This section replaces the older statements above where they differ.
+
+- **Code rules now catch** claim words split by spaces, dots or hyphens ("g u a r a n t e e d", "F.D.I.C. insured"), "when you apply you're approved instantly", and an email saying you cannot unsubscribe. They no longer flag "unlike lenders who advertise no credit check loans", "receives compensation" or "pays us" disclosures, or a "Manage preferences" footer. Other splits, such as "guar anteed", still get past them.
+- **Rules say only what their sources say.** Where a rule is company policy and not a legal requirement, its source reads "ClearPath policy (see …)". The payment trigger rule covers all four terms in 12 CFR 1026.24(d)(1). Text ads have an opt-out rule (ClearPath policy; consent itself cannot be checked from an ad). An existing database keeps the old rules until **Reset demo data**.
+- **AI fixes:** where a rule says not to say something, a replacement that brings in a new claim becomes a removal, or is withheld. This is a word-list heuristic.
+- **AI allowance:** each visitor (a hashed IP address) has 20 checks an hour and 60 a day (`AI_CHECKS_PER_IP_PER_DAY`), out of 400 a day for everyone. One address can no longer use up the day; several together still can.
+
+**Evaluation, code rules only, 83 ads.** The new cases were written from the reviews and then used to make the fixes, so the "after" row is a regression test, not a measure of accuracy on unseen ads. AI findings (26 expected) are not scored.
+
+| Code | Found | Missed | Wrongly flagged | Ads exactly right |
+|---|---|---|---|---|
+| Before this pass | 71 | 11 | 4 | 68 of 83 |
+| After | 82 | 0 | 0 | 83 of 83 |

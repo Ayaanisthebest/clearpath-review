@@ -194,3 +194,11 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Approved library** (`/approved`): `src/lib/library.ts`. Who sees what follows `canAccessAsset`, so a marketer sees their own ads and an affiliate their company's. Search filters in memory.
 - **Exports** (`/api/export/approved`, `/api/export/review-log`, reviewer only): streamed CSV. `csvCell` puts an apostrophe before anything a spreadsheet would read as a formula. The review log has one row per decision and one per ad with none.
 - **Check:** build, then `NEXT_DIST_DIR=<dist> npm run verify:partners` (port 3124, throwaway database).
+
+## Checker, third pass
+
+- `isDraftWording(finding)` in `check/text.ts` is true when a fix was written by the AI (and is not a removal). The screen should label it "Draft wording: check the facts". It is derived from `origin` and `suggestedFix`, so there is no new column.
+- `normaliseFigures` also closes up words spelled out letter by letter. Only words in `SPELLED_WORDS` / `REJOINED` are joined.
+- `verify.ts` `withoutNewClaims`: for prohibition rules (and house rules worded "never / do not"), an AI fix with new words becomes `""` if the quote stands alone, else `null`. A model's `""` now means "remove". `PROMPT_VERSION` is 5.
+- New code rule `SMS-OPTOUT` (channel `sms`). It reaches a database on seed or reset.
+- Settings: `AI_CHECKS_PER_IP_PER_DAY` (default 60), beside `AI_CHECKS_PER_IP_PER_HOUR` (20) and `AI_CHECKS_PER_DAY` (400).
