@@ -21,3 +21,4 @@ next-env.d.ts
 npm-debug.log*
 .vercel
 /coverage
+.claude/
