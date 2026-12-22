@@ -1,11 +1,13 @@
 import { PageHeader } from "@/components/layout/page-header";
 import { RoleNotice } from "@/components/layout/role-notice";
 import { DoneNotice } from "@/components/review/done-notice";
+import { ProgressStrip } from "@/components/review/progress-strip";
 import { QueueRow } from "@/components/review/queue-row";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs } from "@/components/ui/tabs";
 import { ensureDb } from "@/db";
 import { getLatestCheckRun, getQueueLanes, QUEUE_LANES, type QueueLane } from "@/lib/queries";
+import { getReviewerProgress } from "@/lib/reviewer-stats";
 import { getCurrentUser } from "@/lib/session";
 import { expireApprovals } from "@/lib/workflow";
 
@@ -30,7 +32,7 @@ const LANES: Record<QueueLane, { label: string; intro: string; empty: string }> 
   waiting_on_marketing: {
     label: "Waiting on marketing",
     intro: "Read-only. Marketing has the ball.",
-    empty: "Nothing is waiting on marketing.",
+    empty: "Ads you send back appear here until marketing answers.",
   },
 };
 
@@ -41,6 +43,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   if (user.role !== "reviewer") return <RoleNotice needs="reviewer" redirectTo="/queue" />;
   await expireApprovals();
   const lanes = await getQueueLanes();
+  const progress = await getReviewerProgress(user.id);
   const now = new Date();
 
   // Lane order is the review order, the same as getNextInQueue.
@@ -68,8 +71,9 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
         }
       />
       <DoneNotice assetId={done} />
+      <ProgressStrip progress={progress} />
       {toReview === 0 ? (
-        <EmptyState title="Queue clear">
+        <EmptyState title="Queue cleared">
           New submissions and re-reviews will appear here. To create one, switch to a marketer at the top and check an ad.
         </EmptyState>
       ) : null}
@@ -84,7 +88,11 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
           count: lanes[lane].length,
           content:
             lanes[lane].length === 0 ? (
-              <EmptyState title={`${LANES[lane].label}: empty`}>{LANES[lane].empty}</EmptyState>
+              <EmptyState
+                title={lane === "waiting_on_marketing" ? "Nothing waiting on marketing" : `${LANES[lane].label}: queue cleared`}
+              >
+                {LANES[lane].empty}
+              </EmptyState>
             ) : (
               <>
                 <p className="mb-3 text-sm text-muted">{LANES[lane].intro}</p>
