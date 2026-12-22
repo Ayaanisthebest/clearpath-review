@@ -1,0 +1,6 @@
+.next*
+.pglite*
+node_modules
+.env*
+!.env.example
+.claude
