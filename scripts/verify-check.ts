@@ -499,8 +499,23 @@ async function main() {
     assert.equal(run.status, "ai_unavailable");
     assert.match(run.statusReason ?? "", /hourly limit/);
     delete process.env.AI_CHECKS_PER_IP_PER_HOUR;
+
+    // A visitor's daily allowance leaves the total for everyone else.
+    const { takeAiCheck } = await import("../src/lib/check/limits");
+    const later = new Date("2030-01-01T00:00:00Z");
+    process.env.AI_CHECKS_PER_IP_PER_DAY = "2";
+    process.env.AI_CHECKS_PER_DAY = "3";
+    assert.equal(await takeAiCheck("heavy", later), null);
+    assert.equal(await takeAiCheck("heavy", later), null);
+    for (let i = 0; i < 5; i++) assert.match((await takeAiCheck("heavy", later)) ?? "", /your limit for AI checks today/);
+    assert.equal(await takeAiCheck("other", later), null, "refused checks do not use up the total");
+    assert.match((await takeAiCheck("third", later)) ?? "", /Today's limit/);
+    delete process.env.AI_CHECKS_PER_IP_PER_DAY;
+    delete process.env.AI_CHECKS_PER_DAY;
+    const keys = (await db.select().from(t.usageCounters)).map((row) => row.key);
+    assert(!keys.some((key) => key.includes("heavy")), "the address itself is not stored");
   }
-  ok("rate limit per visitor");
+  ok("rate limit per visitor, hourly and daily, without using up the total");
 
   // Wording rules go to the model too, and never pass on a pattern alone
   {

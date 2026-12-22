@@ -14,6 +14,7 @@ const dir = mkdtempSync(path.join(tmpdir(), "clearpath-gemini-"));
 process.env.PGLITE_DIR = path.join(dir, "db");
 process.env.DATABASE_URL = "";
 process.env.AI_CHECKS_PER_IP_PER_HOUR = "1000";
+process.env.AI_CHECKS_PER_IP_PER_DAY = "1000";
 process.env.AI_CHECKS_PER_DAY = "1000";
 for (const name of ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY", "REVIEW_PROVIDER", "REVIEW_MODEL", "VERCEL"]) {
   delete process.env[name];

@@ -29,6 +29,7 @@ const dir = mkdtempSync(path.join(tmpdir(), "clearpath-eval-"));
 process.env.PGLITE_DIR = path.join(dir, "db");
 process.env.DATABASE_URL = ""; // never touch a real database
 process.env.AI_CHECKS_PER_IP_PER_HOUR = "1000";
+process.env.AI_CHECKS_PER_IP_PER_DAY = "1000";
 process.env.AI_CHECKS_PER_DAY = "1000";
 const geminiRpm = Number(process.env.GEMINI_EVAL_RPM) || 5;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
