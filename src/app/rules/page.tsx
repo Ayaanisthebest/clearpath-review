@@ -19,6 +19,11 @@ function appliesTo(rule: RuleWithUsage): string {
   return `${products}; ${channels}${rule.appliesToSource === "affiliate" ? "; affiliate ads only" : ""}`;
 }
 
+/** Some rules cite a regulation but ask for more than it does. They must not read as law. */
+function PolicyBadge({ rule }: { rule: RuleWithUsage }) {
+  return rule.sourceCitation.startsWith("ClearPath policy") ? <Badge tone="accent">Company policy</Badge> : null;
+}
+
 /** Who added something, when, and from which ad. Only reviewers get the ad, which may be another partner's. */
 function Provenance({
   name,
@@ -89,6 +94,7 @@ function PublicRuleRow({ rule }: { rule: RuleWithUsage }) {
     <li id={rule.id} className="scroll-mt-4">
       <Card className="space-y-2 px-5 py-4">
         <h3 className="text-base font-semibold text-ink">{rule.name}</h3>
+        <PolicyBadge rule={rule} />
         <p className="max-w-prose text-sm text-muted">{rule.description}</p>
         <p className="text-sm text-ink">
           Source:{" "}
@@ -117,6 +123,7 @@ function RuleRow({ rule, canEdit }: { rule: RuleWithUsage; canEdit: boolean }) {
               <SeverityBadge severity={rule.severity} />
               <Badge>{checkedByBoth(rule.id) ? "Checked by code and AI" : CHECK_KIND_LABELS[rule.checkKind]}</Badge>
               {rule.type === "regulation" ? null : <Badge tone="accent">{RULE_TYPE_LABELS[rule.type]}</Badge>}
+              <PolicyBadge rule={rule} />
             </div>
           </div>
           {rule.type === "system" ? (
@@ -215,7 +222,7 @@ export default async function RulesPage() {
       />
       <nav aria-label="Rulebook sections" className="mb-6 flex flex-wrap gap-4 text-sm">
         <a href="#regulations" className="text-accent underline">
-          Regulations ({regulations.length})
+          Regulations and policy ({regulations.length})
         </a>
         <a href="#house-rules" className="text-accent underline">
           ClearPath house rules ({house.length})
@@ -223,7 +230,7 @@ export default async function RulesPage() {
       </nav>
 
       <section id="regulations" className="scroll-mt-4">
-        <h2 className="mb-3 text-lg font-semibold text-ink">Regulations</h2>
+        <h2 className="mb-3 text-lg font-semibold text-ink">Regulations and policy</h2>
         <ul className="space-y-3">
           {regulations.map((rule) => (
             canEdit ? <RuleRow key={rule.id} rule={rule} canEdit /> : <PublicRuleRow key={rule.id} rule={rule} />

@@ -82,6 +82,7 @@ Add these under **Settings > Environment Variables**, then redeploy.
 | `REVIEW_MODEL` | `gemini-3.5-flash-lite` or `claude-sonnet-5-6` | Model used for the AI check |
 | `REVIEW_PROVIDER` | `anthropic` when both keys are set | `gemini` or `anthropic` |
 | `AI_CHECKS_PER_IP_PER_HOUR` | `20` | AI checks one visitor may run per hour |
+| `AI_CHECKS_PER_IP_PER_DAY` | `60` | AI checks one visitor may run per day |
 | `AI_CHECKS_PER_DAY` | `400` | AI checks all visitors may run per day |
 
 ## 6. Check the live site
