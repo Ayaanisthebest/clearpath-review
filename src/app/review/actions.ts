@@ -9,7 +9,8 @@ import { locateQuote } from "@/components/review/text";
 import { DISMISS_REASONS } from "@/components/review/types";
 import { db, ensureDb, type Tx } from "@/db";
 import * as t from "@/db/schema";
-import { getNextInQueue, getVersion } from "@/lib/queries";
+import { getNextInQueue, getQueueLanes, getVersion } from "@/lib/queries";
+import { getOfferChanges } from "@/lib/reviewer-stats";
 import { addRuleGuidance, createHouseRule } from "@/lib/rules/memory";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import { getCurrentUser } from "@/lib/session";
@@ -277,11 +278,20 @@ export async function addFindingAction(input: z.input<typeof newFinding>): Promi
 // Decisions
 
 /** Where to go after a decision: the next ad, or the queue when it is clear. */
-async function afterDecision(assetId: string): Promise<ActionResult> {
+async function afterDecision(assetId: string, sameChange: string[]): Promise<ActionResult> {
   refresh();
-  const next = await getNextInQueue(assetId);
+  // Stay with the ads reopened by the same offer change until that job is finished.
+  const waiting = sameChange.length ? (await getQueueLanes()).re_reviews.map((item) => item.asset.id) : [];
+  const nextId = waiting.find((id) => sameChange.includes(id)) ?? (await getNextInQueue(assetId))?.asset.id;
   const done = encodeURIComponent(assetId);
-  return { nextHref: next ? `/review/${next.asset.id}?done=${done}` : `/queue?done=${done}` };
+  return { nextHref: nextId ? `/review/${nextId}?done=${done}` : `/queue?done=${done}` };
+}
+
+/** The other ads reopened by the offer change that reopened this one. Read before deciding. */
+async function sameOfferChange(assetId: string): Promise<string[]> {
+  const { byAsset } = await getOfferChanges();
+  const key = byAsset.get(assetId)?.key;
+  return key ? [...byAsset].flatMap(([id, change]) => (id !== assetId && change.key === key ? [id] : [])) : [];
 }
 
 async function decide<T extends z.infer<typeof target>>(
@@ -294,8 +304,9 @@ async function decide<T extends z.infer<typeof target>>(
     const user = await reviewer();
     // The workflow checks the state again under a lock. This stops a stale tab deciding on a newer version.
     await reviewable(db, data);
+    const group = await sameOfferChange(data.assetId);
     await run(data, user.id);
-    return afterDecision(data.assetId);
+    return afterDecision(data.assetId, group);
   });
 }
 
@@ -325,8 +336,9 @@ export async function approveWithFixAction(input: {
       if (blocking.length > 0) throw new WorkflowError(`The fixed text still breaks a rule. ${blocking.join("; ")}.`);
       if (warnings.length > 0) return { warnings };
     }
+    const group = await sameOfferChange(data.assetId);
     await approveWithFix({ assetId: data.assetId, actorId: user.id, fixText, note: data.note });
-    return afterDecision(data.assetId);
+    return afterDecision(data.assetId, group);
   });
 }
 

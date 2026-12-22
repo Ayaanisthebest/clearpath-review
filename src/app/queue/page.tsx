@@ -1,3 +1,4 @@
+import { Fragment } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RoleNotice } from "@/components/layout/role-notice";
 import { DoneNotice } from "@/components/review/done-notice";
@@ -6,8 +7,8 @@ import { QueueRow } from "@/components/review/queue-row";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Tabs } from "@/components/ui/tabs";
 import { ensureDb } from "@/db";
-import { getLatestCheckRun, getQueueLanes, QUEUE_LANES, type QueueLane } from "@/lib/queries";
-import { getReviewerProgress } from "@/lib/reviewer-stats";
+import { getLatestCheckRun, getQueueLanes, QUEUE_LANES, type AssetListItem, type QueueLane } from "@/lib/queries";
+import { getOfferChanges, getReviewerProgress, type OfferChange } from "@/lib/reviewer-stats";
 import { getCurrentUser } from "@/lib/session";
 import { expireApprovals } from "@/lib/workflow";
 
@@ -44,6 +45,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   await expireApprovals();
   const lanes = await getQueueLanes();
   const progress = await getReviewerProgress(user.id);
+  const offerChanges = await getOfferChanges();
   const now = new Date();
 
   // Lane order is the review order, the same as getNextInQueue.
@@ -96,22 +98,56 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
             ) : (
               <>
                 <p className="mb-3 text-sm text-muted">{LANES[lane].intro}</p>
-                <ul className="space-y-3">
-                  {lanes[lane].map((item) => (
-                    <QueueRow
-                      key={item.asset.id}
-                      item={item}
-                      lane={lane}
-                      now={now}
-                      start={item.asset.id === startId}
-                      canApprove={clean.has(item.asset.id)}
-                    />
-                  ))}
-                </ul>
+                <div className="space-y-3">
+                  {groupByOfferChange(lane, lanes[lane], offerChanges.byAsset).map(({ change, items }) => {
+                    const rows = (
+                      <ul className="space-y-3">
+                        {items.map((item) => (
+                          <QueueRow
+                            key={item.asset.id}
+                            item={item}
+                            lane={lane}
+                            now={now}
+                            start={item.asset.id === startId}
+                            canApprove={clean.has(item.asset.id)}
+                          />
+                        ))}
+                      </ul>
+                    );
+                    if (!change) return <Fragment key={items[0].asset.id}>{rows}</Fragment>;
+                    return (
+                      <section key={change.key} className="space-y-3 rounded-lg border border-line-strong bg-subtle p-3">
+                        <div>
+                          <h2 className="font-semibold text-ink">
+                            {change.changes.join(", ")}: {items.length} {items.length === 1 ? "ad" : "ads"}
+                          </h2>
+                          <p className="text-sm text-muted">
+                            {offerChanges.offerNames.get(change.offerId) ?? "Linked offer"} changed. Check this change in each
+                            ad; each gets its own decision.
+                          </p>
+                        </div>
+                        {rows}
+                      </section>
+                    );
+                  })}
+                </div>
               </>
             ),
         }))}
       />
     </div>
   );
+}
+
+/** Keeps the lane's order, pulling ads reopened by one offer change up beside the first of them. */
+function groupByOfferChange(lane: QueueLane, items: AssetListItem[], changes: Map<string, OfferChange>) {
+  const groups: { change: OfferChange | null; items: AssetListItem[] }[] = [];
+  for (const item of items) {
+    const change = lane === "re_reviews" ? (changes.get(item.asset.id) ?? null) : null;
+    const last = groups.at(-1);
+    const group = change ? groups.find((g) => g.change?.key === change.key) : last && !last.change ? last : undefined;
+    if (group) group.items.push(item);
+    else groups.push({ change, items: [item] });
+  }
+  return groups;
 }

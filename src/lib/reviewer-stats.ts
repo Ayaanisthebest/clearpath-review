@@ -158,3 +158,60 @@ export async function getReviewerProgress(reviewerId: string, now: Date = new Da
   const { events, decisions } = await getStatRows();
   return computeProgress(reviewerId, events, decisions, now);
 }
+
+// Offer changes
+
+export type OfferChange = {
+  /** Ads sharing a key were reopened by the same offer change or changes. */
+  key: string;
+  offerId: string;
+  /** Each change as recorded, for example "APR minimum 7.99% → 8.49%". */
+  changes: string[];
+};
+
+/**
+ * For each ad still waiting because of an offer change: what changed. A later change
+ * made while it waits is added. A decision or another reason for reopening ends it.
+ */
+export function findOfferChanges(events: StatEvent[]): Map<string, OfferChange> {
+  const waiting = new Map<string, { offerId: string; versions: string[]; changes: string[] }>();
+  for (const { assetId, type, detail } of events) {
+    const offerChange = detail.reason === "offer_changed";
+    const changes = Array.isArray(detail.changes) ? detail.changes.map(String) : [];
+    if (type === "reopened") {
+      if (offerChange) {
+        waiting.set(assetId, { offerId: String(detail.offerId), versions: [String(detail.offerVersion)], changes });
+      } else {
+        waiting.delete(assetId);
+      }
+    } else if (type === "offer_rechecked" && offerChange) {
+      const current = waiting.get(assetId);
+      if (current?.offerId === String(detail.offerId)) {
+        current.versions.push(String(detail.offerVersion));
+        current.changes.push(...changes);
+      }
+    } else if (detail.to && detail.to !== "needs_re_review") {
+      waiting.delete(assetId);
+    }
+  }
+  return new Map(
+    [...waiting].map(([assetId, { offerId, versions, changes }]) => [
+      assetId,
+      { key: `${offerId}:${versions.join(",")}`, offerId, changes },
+    ]),
+  );
+}
+
+/** Offer changes behind the ads that are in re-review now, and the offers' names. */
+export async function getOfferChanges(): Promise<{ byAsset: Map<string, OfferChange>; offerNames: Map<string, string> }> {
+  const [{ events }, assets, offers] = await Promise.all([
+    getStatRows(),
+    db.select({ id: t.assets.id, state: t.assets.state }).from(t.assets),
+    db.select({ id: t.offers.id, name: t.offers.name }).from(t.offers),
+  ]);
+  const reopened = new Set(assets.filter((a) => a.state === "needs_re_review").map((a) => a.id));
+  return {
+    byAsset: new Map([...findOfferChanges(events)].filter(([assetId]) => reopened.has(assetId))),
+    offerNames: new Map(offers.map((offer) => [offer.id, offer.name])),
+  };
+}
