@@ -1,4 +1,4 @@
-import type { FindingOrigin, FindingStatus, RuleType, Severity } from "@/lib/types";
+import type { CheckKind, FindingOrigin, FindingStatus, RuleType, Severity } from "@/lib/types";
 
 export const DISMISS_REASONS = [
   "Not applicable to this channel",
@@ -31,6 +31,9 @@ export type FindingView = {
   dismissReason: string | null;
   /** A short line about how it relates to the last review. */
   history: string | null;
+  checkKind: CheckKind;
+  /** Reviewers' notes on a code-checked rule, one line each. */
+  guidance: string[];
 };
 
 export type DiffPart = { value: string; added?: boolean; removed?: boolean };

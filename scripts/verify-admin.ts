@@ -20,6 +20,7 @@ async function main() {
   const q = await import("../src/lib/queries");
   const memory = await import("../src/lib/rules/memory");
   const { saveOffer } = await import("../src/app/offers/save-offer");
+  const { runCodeChecksOnly } = await import("../src/lib/check/run-check");
   const { getDashboardMetrics } = await import("../src/lib/metrics");
   const w = await import("../src/lib/workflow");
   const { WorkflowError } = w;
@@ -112,7 +113,25 @@ async function main() {
   await memory.setRuleActive("REGZ-APR-TERM", true);
   console.log("memory: ok", first.id, second.id);
 
+  // A note on a code-checked rule is shown on findings raised after it, and suppresses nothing.
+  const earlierAd = "v_a_quickcash_listing_1";
+  const note = await memory.addRuleGuidance({ ruleId: "REGZ-APR-TERM", text: "Say APR next to the number.", createdBy: "u_priya" });
+  const guidanceOn = async (versionId: string) =>
+    (await q.getFindingsForVersion(versionId)).filter((f) => f.ruleId === "REGZ-APR-TERM").map((f) => f.guidance);
+  assert.deepEqual(await guidanceOn(earlierAd), [[]], "findings raised before the note do not show it");
+  const later = await w.createAsset({
+    actorId: "u_maya", title: "Later ad", product: "personal_loan", channel: "social", audience: "Adults",
+    placement: "Feed", launchDate: "2027-03-01", contentText: "Rates from 5.99% for every borrower.",
+  });
+  await runCodeChecksOnly(later.version.id);
+  const [shown] = await guidanceOn(later.version.id);
+  assert.match(shown[0], /^Reviewer guidance: Say APR next to the number\. \(added by Priya Shah, .+\)$/);
+  await memory.setGuidanceActive(note.id, false);
+  assert.deepEqual(await guidanceOn(later.version.id), [[]]);
+  console.log("guidance on a code rule: ok");
+
   // Offer change
+  await resetDatabase(db);
   const before = await q.getApprovedAssetsForOffer("o_personal_loan");
   assert(before.length >= 2, "expected approved ads on the loan offer");
   const offer = (await q.getOffer("o_personal_loan"))!;

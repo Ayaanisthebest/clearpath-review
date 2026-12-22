@@ -2,7 +2,7 @@ import { and, asc, count, desc, eq, getTableColumns, inArray, isNull, ne } from 
 import { alias } from "drizzle-orm/pg-core";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
-import { hasTheBall } from "@/lib/labels";
+import { formatDate, hasTheBall } from "@/lib/labels";
 import type {
   ApprovalRecord,
   Asset,
@@ -89,21 +89,46 @@ export async function getPartnerTrackRecord(partnerId: string): Promise<PartnerT
 
 // Findings and checks
 
-export type FindingWithRule = Finding & { rule: Rule };
+export type FindingWithRule = Finding & {
+  rule: Rule;
+  /**
+   * Reviewers' notes to show on the card, one line each. Only for code-checked rules (an
+   * AI-checked rule's notes go to the model), and only notes saved before the finding was
+   * raised. They never change what is flagged.
+   */
+  guidance: string[];
+};
 
 const SEVERITY_ORDER: Record<Severity, number> = { high: 0, medium: 1, low: 2 };
 
 /** Findings on one version with their rules, most severe first. */
 export async function getFindingsForVersion(versionId: string): Promise<FindingWithRule[]> {
   await ensureDb();
-  const rows = await db
-    .select({ finding: t.findings, rule: t.rules })
-    .from(t.findings)
-    .innerJoin(t.rules, eq(t.findings.ruleId, t.rules.id))
-    .where(eq(t.findings.versionId, versionId))
-    .orderBy(asc(t.findings.createdAt), asc(t.findings.id));
+  const [rows, notes] = await Promise.all([
+    db
+      .select({ finding: t.findings, rule: t.rules })
+      .from(t.findings)
+      .innerJoin(t.rules, eq(t.findings.ruleId, t.rules.id))
+      .where(eq(t.findings.versionId, versionId))
+      .orderBy(asc(t.findings.createdAt), asc(t.findings.id)),
+    db
+      .select({ guidance: t.ruleGuidance, addedBy: t.users.name })
+      .from(t.ruleGuidance)
+      .innerJoin(t.users, eq(t.ruleGuidance.createdBy, t.users.id))
+      .where(eq(t.ruleGuidance.active, true))
+      .orderBy(asc(t.ruleGuidance.createdAt)),
+  ]);
+  const guidanceFor = (finding: Finding, rule: Rule) =>
+    rule.checkKind !== "code"
+      ? []
+      : notes
+          .filter(({ guidance }) => guidance.ruleId === rule.id && guidance.createdAt <= finding.createdAt)
+          .map(
+            ({ guidance, addedBy }) =>
+              `Reviewer guidance: ${guidance.text} (added by ${addedBy}, ${formatDate(guidance.createdAt)})`,
+          );
   return rows
-    .map((row) => ({ ...row.finding, rule: row.rule }))
+    .map((row) => ({ ...row.finding, rule: row.rule, guidance: guidanceFor(row.finding, row.rule) }))
     .sort((a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]);
 }
 

@@ -171,5 +171,6 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Offer changes** send back approved ads and ads with a fix waiting (`withdrawOfferedFix`). Ads already `with_compliance`, `needs_re_review` or `changes_requested` are not re-checked: their findings are from before the change.
 - **Dashboard definitions.** Median days and rounds per ad run to each ad's first approval; a round is one reviewer decision. Issues fixed before review counts findings fixed before the first submission. Queue means `with_compliance` and `needs_re_review`. Time split runs from state events, including time still running.
 - **Rulebook for submitters** is read-only and does not name the ad a rule came from, which may be another partner's.
+- **Guidance on a code-checked rule** is shown on that rule's finding cards (submitter and reviewer) for findings raised after the note was saved. It never changes what is flagged. Guidance on an AI-checked rule goes to the model, as before.
 - **Check:** `npm run verify:admin` (throwaway database).
 - **Outside my area:** the `verify:admin` script in `package.json`.

@@ -142,6 +142,11 @@ function RuleRow({ rule, canEdit }: { rule: RuleWithUsage; canEdit: boolean }) {
         {rule.guidance.length ? (
           <div>
             <h4 className="text-sm font-medium text-ink">Team guidance</h4>
+            <p className="text-sm text-muted">
+              {rule.checkKind === "code"
+                ? "Shown on this rule's new findings. It does not change what gets flagged."
+                : "Given to the AI check with this rule."}
+            </p>
             <ul className="mt-2 space-y-2">
               {rule.guidance.map((entry) => (
                 <Guidance key={entry.id} entry={entry} canEdit={canEdit} />

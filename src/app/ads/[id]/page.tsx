@@ -55,6 +55,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
       suggestedFix: f.suggestedFix,
       dismissReason: f.dismissReason,
       leftForReviewer: left.has(f.id),
+      guidance: f.guidance,
     }));
   const passedIds = new Set(latestCheckRun?.passedRuleIds);
   const passed = rules

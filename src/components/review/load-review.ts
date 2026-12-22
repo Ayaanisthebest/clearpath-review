@@ -32,6 +32,8 @@ export function toView(finding: FindingWithRule, history: string | null = null):
     suggestedFix: finding.suggestedFix,
     dismissReason: finding.dismissReason,
     history,
+    checkKind: rule.checkKind,
+    guidance: finding.guidance,
   };
 }
 

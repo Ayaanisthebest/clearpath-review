@@ -17,4 +17,6 @@ export type FindingCardData = {
   suggestedFix: string | null;
   dismissReason: string | null;
   leftForReviewer: boolean;
+  /** Reviewers' notes on a code-checked rule, one line each. */
+  guidance: string[];
 };

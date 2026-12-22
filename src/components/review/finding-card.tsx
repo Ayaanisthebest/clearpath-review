@@ -87,6 +87,11 @@ export function FindingCard({
           <Item label="Dismissed because">{finding.dismissReason}</Item>
         ) : null}
       </dl>
+      {finding.guidance.map((line) => (
+        <p key={line} className="mt-2 break-words rounded-md bg-subtle px-3 py-2">
+          {line}
+        </p>
+      ))}
       {onAgree && !dismissing ? (
         <div className="mt-3 flex flex-wrap gap-2">
           {finding.status !== "agreed" ? (
@@ -167,7 +172,11 @@ function DismissForm({
           <input type="checkbox" className="mt-1" checked={remember} onChange={(event) => setRemember(event.target.checked)} />
           <span>
             Remember this for future reviews
-            <span className="block text-muted">Saves your note as guidance on this rule, for the AI check.</span>
+            <span className="block text-muted">
+              {finding.checkKind === "code"
+                ? "Shows your note on findings this rule raises from now on, to marketing and reviewers. The rule still flags them."
+                : "Gives your note to the AI check as guidance on this rule, from the next check."}
+            </span>
           </span>
         </label>
       ) : null}

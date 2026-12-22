@@ -61,6 +61,11 @@ export function FindingCard({
         {fix ? <Row label="Suggested fix">{fix}</Row> : null}
         {finding.dismissReason ? <Row label="Dismissed because">{finding.dismissReason}</Row> : null}
       </dl>
+      {finding.guidance.map((line) => (
+        <p key={line} className="mt-2 break-words rounded-md bg-subtle px-3 py-2 text-sm text-ink">
+          {line}
+        </p>
+      ))}
       {onApply || onLeave ? (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {applied ? (
