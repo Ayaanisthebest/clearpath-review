@@ -6,7 +6,9 @@ A marketing compliance review tool for ClearPath Financial, a **fictional** cons
 
 > Rules are illustrative, not legal advice. All companies, people and data are made up.
 
-> **The live AI call has not yet been run against a real API.** The AI check works with Gemini (free tier) or Claude. Both were built from the API docs. The Gemini path has been tested against a mock server, and not yet against the live API; the Claude path was tested with a stand-in model. With neither `GEMINI_API_KEY` nor `ANTHROPIC_API_KEY`, the code rules run and the screen says the AI check did not.
+**Live demo: https://clearpath-review-dun.vercel.app** (Vercel, with Neon Postgres).
+
+> The AI check has been run live with Gemini's free tier: one text ad returned seven findings in about five seconds, and image and PDF checks were exercised by a reviewer, with one transient failure in seven checks. Those runs were before the latest changes to the prompt and rules, which have been tested against stand-in models only. The Claude path has not been run live. With neither `GEMINI_API_KEY` nor `ANTHROPIC_API_KEY`, the code rules run and the screen says the AI check did not.
 
 ## Two-minute tour
 
@@ -44,8 +46,11 @@ The ads you see on first load have findings written by hand as demo history. No 
 - **Closed rule list.** The model may only report the rules it is given. Citations and links are stored with each rule; the model does not write them.
 - **Quotes are verified in code.** A finding whose quoted words are not in the ad is dropped, as is one with an unknown rule. A finding about something *missing* has no quote to verify.
 - **Mechanical rules are not left to the model.** APR wording, trigger terms, required statements, offer figures and similar are deterministic code (`src/lib/check/code-rules.ts`).
+- **Wording rules are checked twice.** Approval, pre-approval, prequalification and FDIC claims go to the code patterns and to the model. A rule is listed as passed only when every checker it needs has run.
+- **Fixes may not invent facts.** A suggested fix with a figure, date or named source that is in neither the ad nor the linked offer is dropped. This is a heuristic.
+- **A reviewer's wording is checked before it is offered**, and nothing can be approved until a check has finished.
 - **No tools.** One request, structured output, validated again on return.
-- **The ad is untrusted input.** Instructions aimed at a reviewer or an AI are reported as a high-severity finding.
+- **The ad is untrusted input.** Instructions aimed at a reviewer or an AI are usually reported as a high-severity finding; a paraphrase can get past the patterns and the model.
 - **The AI never approves.** Only a reviewer's action, or marketing accepting a reviewer's wording, produces an approval.
 - **Failure is visible.** No key, rejected key, timeout, rate limit, safety block or "this is not an ad I can assess" gives a clear message, high risk and full human review.
 - **The provider can't change any of this.** Gemini or Claude only turns the instructions, the ad, an optional file and a schema into JSON (`src/lib/check/providers/`). The rule list, verification, timeout, retry, cache and limits are shared code both go through, and each check run records which provider and model answered.
@@ -102,6 +107,19 @@ Known gaps:
 - Expired approvals are moved to re-review when someone next opens the queue, an ad or My submissions. There is no scheduled job.
 - Images and PDFs are read by the AI. Without it, only typed text is checked.
 
+## Known limits
+
+- The code rules are pattern lists. New phrasings get through them, and only the AI can catch those.
+- AI accuracy has not been measured, and the current prompt has not been run against a live model.
+- The invented-fact test looks for figures, dates, source words and capitalised names. A made-up claim in ordinary words gets through, so read every fix.
+- Text in an image or PDF is read by the model. If it misses a line, the code rules never see it.
+- A finding whose quoted words are still in the new version is not marked fixed, even when words added around them fixed it. The reviewer confirms.
+- A text fix cannot be offered for an ad with a file, and a version created by accepting a fix has no stored check of its own.
+- No text-message rule, no check of the mortgage taxes-and-insurance statement or the NMLS Consumer Access address, and "NMLS #000000" is accepted.
+- The audience field is not described to the model as untrusted, and anyone can act as the reviewer, including writing guidance the model reads.
+- One visitor can use up the day's AI allowance (20 an hour against 400 a day).
+- Checks saved before these changes keep their findings until the ad is checked again. An existing database keeps the old wording of the intro-rate rule until **Reset demo data**.
+
 ## Run it locally
 
 Needs Node 20.9 or later. No database to install.
@@ -144,7 +162,7 @@ No code change is needed; the environment decides.
 
 Vercel with a Neon Postgres database: **[step-by-step instructions in DEPLOY.md](DEPLOY.md)**.
 
-The production path is tested against a local Postgres 16. **It has not yet been deployed to Vercel or run against Neon.**
+The production path is tested against a local Postgres 16. It is deployed at https://clearpath-review-dun.vercel.app on Vercel with Neon.
 
 | Variable | |
 |---|---|
@@ -156,29 +174,26 @@ The production path is tested against a local Postgres 16. **It has not yet been
 
 ## Evaluation
 
-`eval/cases.json` has 24 short labelled ads, 8 per product, a few of them clean or affiliate-sourced.
+`eval/cases.json` has 59 short labelled ads: 24 written with the first version, and 35 taken from an adversarial review of it.
 
 ```bash
 npm run eval                          # code rules only
-GEMINI_API_KEY=... npm run eval       # adds the AI check (24 API requests, about 5 minutes)
+GEMINI_API_KEY=... npm run eval       # adds the AI check (59 API requests, about 12 minutes)
 ANTHROPIC_API_KEY=... npm run eval    # the same with Claude
 ```
 
-With Gemini the script sends 5 requests a minute (`GEMINI_EVAL_RPM` changes that) and waits a minute when rate limited.
+With Gemini the script sends 5 requests a minute (`GEMINI_EVAL_RPM` changes that) and waits a minute when rate limited. The free tier and the app's daily limit may not allow a full run.
 
 Results are written to `eval/latest.json`.
 
-**Code rules only:**
+**Code rules only, on the 59 ads:**
 
-| Run | Found | Missed | Wrongly flagged | Recall | Precision |
-|---|---|---|---|---|---|
-| First run | 32 | 1 | 1 | 97% | 97% |
-| After fixing two bugs it found | 33 | 0 | 0 | 100% | 100% |
-
-The bugs: "can guarantee you approval" was missed, and a savings figure was read as a loan payment. The cases were not changed.
+| Code | Found | Missed | Wrongly flagged | Recall | Precision | Ads exactly right |
+|---|---|---|---|---|---|---|
+| Before the review | 36 | 29 | 9 | 55% | 80% | 27 of 59 |
+| After the fixes | 65 | 0 | 0 | 100% | 100% | 59 of 59 |
 
 Read these numbers with care:
 
-- **The AI rules are not measured yet.** 23 expected AI findings are left out of the scores.
-- The same author wrote the rules, the code and the ads, so this is not an independent test.
-- 100% after fixing what the set exposed says little about new ads. A fair next step is a set of real ads labelled by a compliance reviewer and held back from development.
+- **The AI rules are not measured.** 26 expected AI findings are left out of the scores.
+- The new cases were used to make the fixes, so 100% shows only that those inputs are handled. It says little about new ads. A fair next step is a set of real ads labelled by a compliance reviewer and held back from development.

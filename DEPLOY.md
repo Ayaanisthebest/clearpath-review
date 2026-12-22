@@ -2,7 +2,7 @@
 
 You need a GitHub account, a Vercel account (the free Hobby plan is enough) and, for the AI check, either a Google account (Gemini, free) or a Claude Console account (paid). The steps follow the Vercel, Neon, Gemini and Claude documentation as of December 2026. If a button has been renamed since, look for the closest match.
 
-The app has been run against a local Postgres 16. **It has not yet been deployed to Vercel or run against Neon**, so treat the checks in step 6 as the real test.
+The app is deployed at https://clearpath-review-dun.vercel.app on Vercel with Neon. Run the checks in step 6 after any deployment.
 
 ## 1. Put the code on GitHub
 
@@ -34,7 +34,7 @@ What the free tier means, as read on 22 December 2026:
 - **Your data:** Google uses free-tier content and answers to improve its products, and human reviewers may read it. Its [terms](https://ai.google.dev/gemini-api/terms) say not to submit sensitive, confidential or personal information. (The terms apply the paid-service data rules to users in the EEA, Switzerland and the UK.) The app asks Google not to store requests (`store: false`), which does not change the terms.
 - **Who may use it:** the same terms require the paid service for an app offered to users in the EEA, Switzerland or the UK, say the API is for professional or business use rather than consumer use, and require users to be 18 or over.
 
-**The Gemini path has been tested against a mock server, not yet against the live API.** Do the checks in step 6.
+**The Gemini path has been run live on the free tier, though not since the latest prompt change.** Do the checks in step 6.
 
 ### Paid: Claude, with a spend limit
 

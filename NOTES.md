@@ -31,6 +31,7 @@
 
 - `open`: nobody has decided. `agreed`: the reviewer confirmed it. `dismissed`: the reviewer rejected it. `fixed_by_submitter`: it is gone from the next version.
 - For the submitter, "open findings" means open **plus** agreed: use `unresolvedFindings`. For the reviewer use `openFindings`.
+- `approve` and `approveWithFix` need a finished check on the current version (`checkNotFinished` in `check/fix-check.ts`; a running check is a `checking:` row in `usage_counters`). The review page offers **Run the check** when there is none.
 - After `acceptFix`, the new version has no check run and no findings, so `latestCheckRun` is null. Findings on the version before it stay `agreed`.
 
 ### Seeded check runs
@@ -53,7 +54,7 @@ They have `model = "seeded-demo"` (`SEEDED_MODEL` in `src/db/seed-story.ts`) bec
 | `acceptFix(Actor): Promise<{ asset, version }>` | `fix_offered` to `approved`, with a new version authored by the reviewer |
 | `declineFix(Actor): Promise<Asset>` | `fix_offered` to `with_compliance`. Needs the submitter's own newer version |
 | `approve(Actor & { note? }): Promise<Asset>` | `with_compliance` or `needs_re_review` to `approved`. Fails with open or agreed findings |
-| `approveWithFix(Actor & { fixText, note? }): Promise<Asset>` | Same states to `fix_offered`. `fixText` is the full ad text |
+| `approveWithFix(Actor & { fixText, note? }): Promise<Asset>` | Same states to `fix_offered`. `fixText` is the full ad text. Refused for a version with a file, or if a high code rule fires on the text |
 | `requestChanges(Actor & { note? }): Promise<Asset>` | Same states to `changes_requested`. Needs a note or an agreed finding |
 | `reopenForReReview({ assetId, actorId \| null, summary, detail? }): Promise<Asset>` | `approved` to `needs_re_review` without an edit, for example after an offer change |
 | `withdrawOfferedFix({ assetId, actorId \| null, summary, detail? }): Promise<Asset>` | `fix_offered` to `needs_re_review` when the offer changes. The decision's `fix_status` becomes `withdrawn`, and the event type is `reopened` so the re-review screen shows why. A submitter's saved, unsubmitted edit stays as the current version and is what the reviewer sees |
@@ -161,12 +162,15 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **`suggestedFix: ""`** means "remove the quoted words" (FDIC claims, injected instructions). `null` means there is no suggested fix.
 - **Cache.** The verified AI answer is kept in the `check_completed` event's `detail.aiResult` under `detail.cacheKey`; there is no column for it in `check_runs`. Seeded runs have neither.
 - **Outside my area:** added the `finding_left` event type in `src/lib/types.ts` (for "Leave for reviewer"), and the `verify:check` script in `package.json`.
-- **Carry-over.** A finding is not called fixed when its words are still in the ad and its rule was not checked (for example the AI was unavailable), or when a reviewer added it by hand. It is carried to the new version instead.
+- **Carry-over.** A finding is never `fixed_by_submitter` while its words are in the ad (`stillContains`, punctuation ignored). It is carried as open when its checker did not run, a reviewer added it, or the AI raised it and missed it this time (reason starts with `NOT_REDETECTED`). A code finding that no longer fires but whose words remain is only listed for the reviewer. Dismissals follow identical words only.
+- **Two checkers.** `check/checkers.ts` says which rules also go to the AI (`aiAlso` in `seed-rules.ts`, no database column). `rule_ids_checked` holds only rules on which every assigned checker ran.
+- **Normalisation.** `normalise` / `normaliseFigures` in `check/text.ts` keep a map back to the original; rules never see raw text.
+- **Fixes.** `check/facts.ts` drops a suggested fix that states a figure, date or source nobody gave.
 - **Edit this ad** (approved) warns first; the approval is withdrawn when the change is saved, because `createVersion` is only allowed before that point.
 - **Uploaded files.** The type is read from the file's bytes. A PDF whose page count can't be read is rejected. Editing the text of an image ad does not change the image, so the submitter can replace or remove it.
-- **AI request.** One call with structured output, no tools, `effort: "medium"`, 45 s timeout, one retry (none after a timeout). On the default model it also asks for the API's server-side refusal fallback (beta), and retries without it if the request is rejected. Not yet tried against the live API: there is no key on the build machine.
+- **AI request.** One call with structured output, no tools, `effort: "medium"`, 45 s timeout, one retry (none after a timeout). On the default model it also asks for the API's server-side refusal fallback (beta), and retries without it if the request is rejected. Not yet tried against the live API.
 - **Providers** (`src/lib/check/providers/`). SPEC names only the Anthropic API; Gemini was added for a free option. A provider turns `ProviderRequest` (system text, user text, optional file, zod schema) into parsed JSON and does nothing else; `ai-check.ts` validates it, retries and picks the provider. Add safeguards there or in `run-check.ts`/`verify.ts`, never in a provider. `check_runs.model` is `provider/model`; the cache key includes both.
-- **Gemini.** REST `POST /v1beta/interactions` with `fetch`, no SDK: one request, and no hidden retries to fight with ours. The Interactions API is what Google's docs recommend; `generateContent` is marked legacy. `store: false`, no tools, default safety settings and thinking level. **Tested only against `scripts/mock-gemini.ts`** (`npm run verify:gemini`), never the live API. Watch on first real use: GIF uploads (the API reference lists GIF, the image guide doesn't), and the exact bad-key and 429 error bodies.
+- **Gemini.** REST `POST /v1beta/interactions` with `fetch`, no SDK: one request, and no hidden retries to fight with ours. The Interactions API is what Google's docs recommend; `generateContent` is marked legacy. `store: false`, no tools, default safety settings and thinking level. Automated tests use `scripts/mock-gemini.ts` (`npm run verify:gemini`); it has been run live on the deployed site, though not with prompt version 2. Watch: GIF uploads (the API reference lists GIF, the image guide doesn't), and the exact bad-key and 429 error bodies.
 - **Retry.** One, inside a 95 s budget with 45 s per attempt (routes allow 120 s). Never after a timeout. Gemini does not retry a bad key, unknown model or safety block; on a per-minute 429 it waits 2 s (or a `Retry-After` of up to 10 s) and only if that fits.
 - **Settings:** `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY`, `REVIEW_PROVIDER`, `ANTHROPIC_API_KEY`, `REVIEW_MODEL`, `AI_CHECKS_PER_IP_PER_HOUR` (20), `AI_CHECKS_PER_DAY` (400).
 
