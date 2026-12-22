@@ -144,6 +144,18 @@ async function main() {
   assert(!codeOn("NMLS ID #000123", "mortgage_prequal").has("MORT-NMLS"));
   ok("per cent, pct, bare APR figures, down payments and placeholder ids are caught");
 
+  {
+    const fixed = (text: string, product: Product, ruleId: string) => {
+      const [hit] = runCodeRules({ text, product, offer: null }, rules.filter((r) => r.id === ruleId));
+      return applyFix(text, hit.quote, hit.suggestedFix!);
+    };
+    assert.match(fixed("You're approved!", "mortgage_prequal", "MORT-PREQUAL-WORDING")!, /^You may prequalify! /);
+    const explains = "A prequalification is different from a pre-approval. It is not a commitment to lend.";
+    assert(!codeOn(explains, "mortgage_prequal").has("MORT-PREQUAL-WORDING"));
+    assert.equal(fixed("Our loans are FDIC insured.", "personal_loan", "FDIC-MISUSE"), "Our loans are not FDIC insured.");
+  }
+  ok("canned fixes read as correct English");
+
   // Quotes start and end on word boundaries, whatever the numbers and punctuation around them.
   {
     const quotesFor = (text: string, product: Product, ruleId: string) => {

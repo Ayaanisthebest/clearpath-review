@@ -319,10 +319,16 @@ const regzIntroRate: CodeRule = ({ text, offer }) => {
       quote: first.text,
       missingElement: missing.join(", "),
       reason: `The promotional rate is missing ${missing.join(" and ")} next to it.`,
-      suggestedFix: statement ? `${first.text} ${statement}` : null,
+      suggestedFix: statement ? `${closed(first.text)} ${statement}` : null,
     },
   ];
 };
+
+/** "A prequalification is different from a pre-approval." explains the difference; it claims nothing. */
+const EXPLAINS_DIFFERENCE = /\b(?:different from|not the same (?:as|thing as)|differs from)\s+(?:a\s+|an\s+)?$/i;
+
+/** Ends a sentence that lacks punctuation, so that another can follow it. */
+const closed = (sentence: string) => (/[.!?]["'”’)]*$/.test(sentence) ? sentence : `${sentence}.`);
 
 const udaapGuaranteed: CodeRule = ({ text }) =>
   matchSentences(
@@ -360,7 +366,7 @@ const udaapPreapproved: CodeRule = ({ text }) =>
   matchSentences(
     text,
     [/\bpre-?\s?approv(?:ed|al)\b/i, /\byou(?:'re|’re| are| have been|'ve been|’ve been) (?:already )?approved\b/i, /\balready approved\b/i],
-    /\b(?:not|if|once|when|after|until)\b[^,.]{0,12}$/i,
+    new RegExp(String.raw`\b(?:not|if|once|when|after|until)\b[^,.]{0,12}$|${EXPLAINS_DIFFERENCE.source}`, "i"),
     (sentence) => {
       const amount = new RegExp(`up to ${MONEY}`, "i").exec(sentence);
       return {
@@ -380,19 +386,22 @@ const mortPrequalWording: CodeRule = ({ text }) => {
   const wording = matchSentences(
     text,
     [/\bpre-?\s?approv(?:ed|al|e)\b/i, /\bget approved\b/i, /\byou(?:'re|’re| are) approved\b/i, /\bapproval in (?:\d|minutes|seconds)/i],
-    /\b(?:not|isn't|isn’t)\b[^,.]{0,12}$/i,
+    new RegExp(String.raw`\b(?:not|isn't|isn’t)\b[^,.]{0,12}$|${EXPLAINS_DIFFERENCE.source}`, "i"),
     (sentence) => {
       const fixed = sentence
         .replace(/pre-?\s?approval/gi, "prequalification")
         .replace(/pre-?\s?approved?/gi, "prequalified")
         .replace(/get approved/gi, "get prequalified")
-        .replace(/are approved|'re approved|’re approved/gi, "may prequalify")
-        .replace(/\bapproval in/gi, "prequalification in");
+        .replace(/are approved/gi, "may prequalify")
+        // The contraction needs its own space: "You're approved" becomes "You may prequalify".
+        .replace(/['’]re approved/gi, " may prequalify")
+        .replace(/\bapproval in/gi, "prequalification in")
+        .replace(/^[a-z]/, (letter) => letter.toUpperCase());
       return {
         quote: sentence,
         missingElement: stated ? null : "A statement that this is an estimate and not a commitment to lend",
         reason: "A prequalification is an estimate, but the ad calls it an approval.",
-        suggestedFix: stated ? fixed : `${fixed} ${ESTIMATE_FIX}`,
+        suggestedFix: stated ? fixed : `${closed(fixed)} ${ESTIMATE_FIX}`,
       };
     },
   );
@@ -547,12 +556,12 @@ const fdicMisuse: CodeRule = ({ text }) =>
     text,
     [/\bFDIC[\s-]insured\b/i, /\bmember,? FDIC\b/i, /\binsured by (?:the )?FDIC\b/i, /\bFDIC insurance\b/i, /\b(?:backed|protected|guaranteed) by (?:the )?FDIC\b/i, /\b(?:insured|backed|protected|guaranteed) by (?:the )?Federal Deposit Insurance\b(?: Corporation)?/i, /\bFDIC-backed\b/i, /\bfederally[\s-]insured\b/i],
     /\b(?:not|never|isn't|isn’t|aren't|aren’t)\s+$/i,
-    (_sentence, match) => ({
+    (sentence, match) => ({
       quote: match,
       missingElement: null,
       reason: "Deposit insurance does not cover loans or cards, so the FDIC claim is misleading.",
-      // An empty fix means: remove the quoted words.
-      suggestedFix: "",
+      // An empty fix means: remove the quoted words. After "is" or "are" that would leave half a sentence.
+      suggestedFix: /\b(?:is|are)\s+$/i.test(sentence.slice(0, sentence.indexOf(match))) ? "not FDIC insured" : "",
     }),
   );
 
