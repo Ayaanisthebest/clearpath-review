@@ -29,7 +29,14 @@ if (!url) {
 
 const distDir = process.env.NEXT_DIST_DIR || ".next-pg";
 const port = Number(process.env.PORT || 3106);
-const env = { ...process.env, DATABASE_URL: url, NEXT_DIST_DIR: distDir, ANTHROPIC_API_KEY: "" };
+const env = {
+  ...process.env,
+  DATABASE_URL: url,
+  NEXT_DIST_DIR: distDir,
+  ANTHROPIC_API_KEY: "",
+  GEMINI_API_KEY: "",
+  GOOGLE_GENERATIVE_AI_API_KEY: "",
+};
 const sql = postgres(url, { prepare: false, max: 2, onnotice: () => {} });
 const seed = buildSeedData();
 const migrations = readMigrationFiles({ migrationsFolder: "drizzle" });

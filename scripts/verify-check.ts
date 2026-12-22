@@ -14,6 +14,8 @@ const dir = mkdtempSync(path.join(tmpdir(), "clearpath-check-"));
 process.env.PGLITE_DIR = path.join(dir, "db");
 process.env.DATABASE_URL = "";
 delete process.env.ANTHROPIC_API_KEY;
+delete process.env.GEMINI_API_KEY;
+delete process.env.GOOGLE_GENERATIVE_AI_API_KEY;
 delete process.env.REVIEW_MODEL;
 
 const ok = (name: string) => console.log(`ok  ${name}`);

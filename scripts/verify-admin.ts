@@ -11,6 +11,8 @@ import path from "node:path";
 const dir = mkdtempSync(path.join(tmpdir(), "clearpath-admin-"));
 process.env.PGLITE_DIR = path.join(dir, "db");
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? "";
+// No AI here, whatever the shell has: approval depends on whether a provider is configured.
+for (const name of ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "GOOGLE_GENERATIVE_AI_API_KEY"]) process.env[name] = "";
 
 async function main() {
   const { eq, and, sql } = await import("drizzle-orm");

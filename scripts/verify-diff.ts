@@ -1,4 +1,4 @@
-/** Checks the tokeniser and the readable text diff. Run with: npx tsx scripts/verify-diff.ts */
+/** Checks the tokeniser and the readable text diff. Run with: npm run verify:diff */
 import assert from "node:assert/strict";
 import { textDiff, tokenize, type TextPart } from "../src/components/ad/text-diff";
 

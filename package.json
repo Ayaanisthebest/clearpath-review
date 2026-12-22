@@ -9,6 +9,7 @@
     "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
+    "verify:all": "tsx scripts/verify-all.ts",
     "verify:foundation": "tsx scripts/verify-foundation.ts",
     "verify:postgres": "tsx scripts/verify-postgres.ts",
     "verify:check": "tsx scripts/verify-check.ts",
@@ -16,6 +17,7 @@
     "verify:admin": "tsx scripts/verify-admin.ts",
     "verify:partners": "tsx scripts/verify-partners.ts",
     "verify:review": "tsx scripts/verify-review.ts",
+    "verify:diff": "tsx scripts/verify-diff.ts",
     "eval": "tsx scripts/eval.ts"
   },
   "dependencies": {
