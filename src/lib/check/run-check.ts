@@ -176,6 +176,7 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
         requirement: rule.requirement,
         bad_example: rule.badExample,
         guidance: guidance.filter((g) => g.ruleId === rule.id).map((g) => g.text),
+        reviewerWritten: rule.type === "house",
       })),
     text: version.contentText,
     file: version.fileData && version.fileMime ? { mime: version.fileMime, data: version.fileData } : null,

@@ -83,6 +83,29 @@ function Guidance({ entry, canEdit }: { entry: GuidanceEntry; canEdit: boolean }
   );
 }
 
+/** What marketers and affiliates see. Examples, guidance and dismiss rates can quote another partner's ad. */
+function PublicRuleRow({ rule }: { rule: RuleWithUsage }) {
+  return (
+    <li id={rule.id} className="scroll-mt-4">
+      <Card className="space-y-2 px-5 py-4">
+        <h3 className="text-base font-semibold text-ink">{rule.name}</h3>
+        <p className="max-w-prose text-sm text-muted">{rule.description}</p>
+        <p className="text-sm text-ink">
+          Source:{" "}
+          {rule.sourceUrl ? (
+            <a href={rule.sourceUrl} target="_blank" rel="noreferrer" className="text-accent underline">
+              {rule.sourceCitation}
+            </a>
+          ) : (
+            rule.sourceCitation
+          )}
+        </p>
+        {rule.active ? null : <Badge>Switched off</Badge>}
+      </Card>
+    </li>
+  );
+}
+
 function RuleRow({ rule, canEdit }: { rule: RuleWithUsage; canEdit: boolean }) {
   return (
     <li id={rule.id} className="scroll-mt-4">
@@ -203,7 +226,7 @@ export default async function RulesPage() {
         <h2 className="mb-3 text-lg font-semibold text-ink">Regulations</h2>
         <ul className="space-y-3">
           {regulations.map((rule) => (
-            <RuleRow key={rule.id} rule={rule} canEdit={canEdit} />
+            canEdit ? <RuleRow key={rule.id} rule={rule} canEdit /> : <PublicRuleRow key={rule.id} rule={rule} />
           ))}
         </ul>
       </section>
@@ -226,7 +249,7 @@ export default async function RulesPage() {
         ) : (
           <ul className="space-y-3">
             {house.map((rule) => (
-              <RuleRow key={rule.id} rule={rule} canEdit={canEdit} />
+              canEdit ? <RuleRow key={rule.id} rule={rule} canEdit /> : <PublicRuleRow key={rule.id} rule={rule} />
             ))}
           </ul>
         )}

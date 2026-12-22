@@ -2,6 +2,8 @@ import { eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
+import { INJECTION_PATTERNS } from "@/lib/check/code-rules";
+import { normalise } from "@/lib/check/text";
 import {
   CHANNELS,
   PRODUCTS,
@@ -38,6 +40,13 @@ function cleanText(value: string | undefined, label: string, max: number, requir
   const text = (value ?? "").trim();
   if (required && !text) throw new WorkflowError(`Add ${label}.`);
   if (text.length > max) throw new WorkflowError(`Keep ${label} under ${max} characters.`);
+  // This text later goes to the model and to other users, and may be an ad's own words.
+  const plain = normalise(text, { flat: true }).text;
+  if (INJECTION_PATTERNS.some((pattern) => pattern.test(plain))) {
+    throw new WorkflowError(
+      `Not saved: ${label} reads as an instruction to an automated checker. Reword it. For ad text like this, use the rule "Text aimed at an automated reviewer".`,
+    );
+  }
   return text;
 }
 
