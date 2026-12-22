@@ -125,6 +125,10 @@ export async function updateHouseRule(input: HouseRuleText & { id: string }): Pr
 
 export async function setRuleActive(ruleId: string, active: boolean): Promise<void> {
   await ensureDb();
+  const [rule] = await db.select({ type: t.rules.type }).from(t.rules).where(eq(t.rules.id, ruleId));
+  if (rule?.type === "system" && !active) {
+    throw new WorkflowError("System rules are always on. They stop text that tries to steer the check itself.");
+  }
   const rows = await db.update(t.rules).set({ active }).where(eq(t.rules.id, ruleId)).returning({ id: t.rules.id });
   if (rows.length === 0) throw new WorkflowError("This rule no longer exists. The demo data may have been reset.");
 }

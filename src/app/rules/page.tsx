@@ -96,7 +96,14 @@ function RuleRow({ rule, canEdit }: { rule: RuleWithUsage; canEdit: boolean }) {
               {rule.type === "regulation" ? null : <Badge tone="accent">{RULE_TYPE_LABELS[rule.type]}</Badge>}
             </div>
           </div>
-          {canEdit ? (
+          {rule.type === "system" ? (
+            <div className="max-w-xs text-right">
+              <Badge tone="positive">Always on</Badge>
+              <p className="mt-1 text-xs text-muted">
+                It catches text that tries to steer the check itself, so it can&apos;t be switched off.
+              </p>
+            </div>
+          ) : canEdit ? (
             <ActiveToggle kind="rule" id={rule.id} active={rule.active} subject={rule.name} />
           ) : (
             <Badge tone={rule.active ? "positive" : "neutral"}>{rule.active ? "Active" : "Switched off"}</Badge>

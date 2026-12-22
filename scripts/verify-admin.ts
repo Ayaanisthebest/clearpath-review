@@ -129,6 +129,9 @@ async function main() {
   await memory.setGuidanceActive(note.id, false);
   assert.deepEqual(await guidanceOn(later.version.id), [[]]);
   console.log("guidance on a code rule: ok");
+  const { setRuleActive } = await import("../src/lib/rules/memory");
+  await assert.rejects(setRuleActive("SYS-INJECTION", false), /always on/);
+  console.log("system rule can't be switched off: ok");
 
   // Offer change
   await resetDatabase(db);

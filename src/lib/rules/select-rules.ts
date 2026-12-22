@@ -7,8 +7,9 @@ export function ruleApplies(
   rule: RuleScope,
   ad: { product: Product; channel: Channel; source: AssetSource; offerId: string | null },
 ): boolean {
-  if (!rule.active) return false;
+  // System rules can't be switched off, whatever an older database row says.
   if (rule.type === "system") return true;
+  if (!rule.active) return false;
   if (rule.id === "OFFER-MATCH" && !ad.offerId) return false;
   return (
     (rule.products.length === 0 || rule.products.includes(ad.product)) &&
