@@ -8,7 +8,7 @@ import { resetDatabase } from "@/db/seed";
 import { getUser } from "@/lib/queries";
 import { getCurrentUser, getHomePath, SWITCHABLE_USER_IDS, USER_COOKIE } from "@/lib/session";
 
-const APP_PATH = /^\/(submit|ads|queue|review|rules|offers|dashboard)(\/[\w-]+)?$/;
+const APP_PATH = /^\/(submit|ads|queue|review|rules|offers|dashboard|partners|approved)(\/[\w-]+)?$/;
 
 /** Form fields: `userId`, and optionally `redirectTo` (a page in this app). */
 export async function switchUserAction(formData: FormData): Promise<void> {
