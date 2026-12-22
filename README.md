@@ -6,7 +6,7 @@ A marketing compliance review tool for ClearPath Financial, a **fictional** cons
 
 > Rules are illustrative, not legal advice. All companies, people and data are made up.
 
-> **The live AI call has not yet been run against the real Claude API.** It was built from the API docs and tested with a stand-in model. Without `ANTHROPIC_API_KEY` the code rules run and the screen says the AI check did not.
+> **The live AI call has not yet been run against a real API.** The AI check works with Gemini (free tier) or Claude. Both were built from the API docs. The Gemini path has been tested against a mock server, and not yet against the live API; the Claude path was tested with a stand-in model. With neither `GEMINI_API_KEY` nor `ANTHROPIC_API_KEY`, the code rules run and the screen says the AI check did not.
 
 ## Two-minute tour
 
@@ -47,7 +47,8 @@ The ads you see on first load have findings written by hand as demo history. No 
 - **No tools.** One request, structured output, validated again on return.
 - **The ad is untrusted input.** Instructions aimed at a reviewer or an AI are reported as a high-severity finding.
 - **The AI never approves.** Only a reviewer's action, or marketing accepting a reviewer's wording, produces an approval.
-- **Failure is visible.** No key, timeout, rate limit or "this is not an ad I can assess" gives a clear message, high risk and full human review.
+- **Failure is visible.** No key, rejected key, timeout, rate limit, safety block or "this is not an ad I can assess" gives a clear message, high risk and full human review.
+- **The provider can't change any of this.** Gemini or Claude only turns the instructions, the ad, an optional file and a schema into JSON (`src/lib/check/providers/`). The rule list, verification, timeout, retry, cache and limits are shared code both go through, and each check run records which provider and model answered.
 - **A clean result is not a pass.** It reads "No known-rule matches. A reviewer still decides."
 
 ## What an approval covers
@@ -82,7 +83,7 @@ The dashboard shows that baseline beside numbers computed from the demo data. Th
 
 States: `draft` → `with_compliance` → `approved`, `fix_offered` or `changes_requested`, plus `needs_re_review`. All changes of state go through `src/lib/workflow.ts`.
 
-Stack: Next.js (App Router), TypeScript, Tailwind, Drizzle, Postgres (embedded PGlite locally), Anthropic SDK.
+Stack: Next.js (App Router), TypeScript, Tailwind, Drizzle, Postgres (embedded PGlite locally), and Gemini (REST) or Claude (Anthropic SDK) for the AI check.
 
 ## Left out, and next
 
@@ -107,13 +108,13 @@ Needs Node 20.9 or later. No database to install.
 
 ```bash
 npm install
-cp .env.example .env.local   # optional: add ANTHROPIC_API_KEY
+cp .env.example .env.local   # optional: add GEMINI_API_KEY or ANTHROPIC_API_KEY
 npm run dev                  # http://localhost:3000
 ```
 
 The embedded database is created and seeded in `./.pglite` on the first request.
 
-Checks: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run verify:foundation`, `npm run verify:check`, `npm run verify:admin`, and `NEXT_DIST_DIR=.next-review npm run build && npm run verify:review`.
+Checks: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run verify:foundation`, `npm run verify:check`, `npm run verify:gemini`, `npm run verify:admin`, and `NEXT_DIST_DIR=.next-review npm run build && npm run verify:review`.
 
 To run against a real Postgres instead, start one and set `DATABASE_URL`:
 
@@ -124,6 +125,21 @@ DATABASE_URL=postgres://postgres:postgres@localhost:54320/clearpath npm run dev
 
 `DATABASE_URL=... npm run verify:postgres` builds the app and tests it end to end on that database. It **erases** the database, and refuses one that holds anything but demo data.
 
+## Choosing the AI provider
+
+No code change is needed; the environment decides.
+
+| Set | Result |
+|---|---|
+| `GEMINI_API_KEY` (or `GOOGLE_GENERATIVE_AI_API_KEY`) | Gemini, `gemini-3.5-flash-lite` |
+| `ANTHROPIC_API_KEY` | Claude, `claude-sonnet-5-6` |
+| Both | Claude, unless `REVIEW_PROVIDER=gemini` |
+| Neither | No AI check; code rules only |
+
+`REVIEW_MODEL` overrides the model of whichever provider is in use, so clear it when you switch.
+
+**Gemini's free tier.** Get a key at [Google AI Studio](https://aistudio.google.com/apikey). Google uses what you send on the free tier, and the answers, to improve its products, people may review it, and its [terms](https://ai.google.dev/gemini-api/terms) say not to submit sensitive, confidential or personal information. Use made-up ads only. The details and limits are in [DEPLOY.md](DEPLOY.md#2-get-a-key-for-the-ai-check).
+
 ## Deploy
 
 Vercel with a Neon Postgres database: **[step-by-step instructions in DEPLOY.md](DEPLOY.md)**.
@@ -133,8 +149,9 @@ The production path is tested against a local Postgres 16. **It has not yet been
 | Variable | |
 |---|---|
 | `DATABASE_URL` | Required when deployed. Migrations and seed data are applied on first use |
-| `ANTHROPIC_API_KEY` | Needed for the AI check. Set a spend limit on it |
-| `REVIEW_MODEL` | Default `claude-sonnet-5-6` |
+| `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` | One is needed for the AI check. Set a spend limit on a paid key |
+| `REVIEW_PROVIDER` | `gemini` or `anthropic`, when both keys are set |
+| `REVIEW_MODEL` | Default `gemini-3.5-flash-lite` or `claude-sonnet-5-6` |
 | `AI_CHECKS_PER_IP_PER_HOUR`, `AI_CHECKS_PER_DAY` | Default 20 and 400 |
 
 ## Evaluation
@@ -143,8 +160,11 @@ The production path is tested against a local Postgres 16. **It has not yet been
 
 ```bash
 npm run eval                          # code rules only
-ANTHROPIC_API_KEY=... npm run eval    # adds the AI check (24 API requests)
+GEMINI_API_KEY=... npm run eval       # adds the AI check (24 API requests, about 5 minutes)
+ANTHROPIC_API_KEY=... npm run eval    # the same with Claude
 ```
+
+With Gemini the script sends 5 requests a minute (`GEMINI_EVAL_RPM` changes that) and waits a minute when rate limited.
 
 Results are written to `eval/latest.json`.
 

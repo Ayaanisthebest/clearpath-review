@@ -1,6 +1,6 @@
 # Deploy to Vercel
 
-You need a GitHub account, a Vercel account (the free Hobby plan is enough) and a Claude Console account for the AI check. The steps follow the Vercel, Neon and Claude documentation as of December 2026. If a button has been renamed since, look for the closest match.
+You need a GitHub account, a Vercel account (the free Hobby plan is enough) and, for the AI check, either a Google account (Gemini, free) or a Claude Console account (paid). The steps follow the Vercel, Neon, Gemini and Claude documentation as of December 2026. If a button has been renamed since, look for the closest match.
 
 The app has been run against a local Postgres 16. **It has not yet been deployed to Vercel or run against Neon**, so treat the checks in step 6 as the real test.
 
@@ -15,21 +15,42 @@ git push -u origin HEAD:main
 
 On the Hobby plan, keep the repository under your personal GitHub account: Vercel cannot deploy a private organisation repository on Hobby. For a private repository, the commits must also be authored by you (`git log -1 --format=%ae` should show an email on your GitHub account).
 
-## 2. Create an Anthropic key with a spend limit
+## 2. Get a key for the AI check
+
+One of the two is enough. Don't put it in any file in the repository.
+
+### Free: Gemini
+
+1. Sign in at [aistudio.google.com/apikey](https://aistudio.google.com/apikey), accept the terms if asked, create an API key and copy it.
+2. Leave billing off to stay on the free tier.
+3. In Vercel it goes in `GEMINI_API_KEY` (step 3). If the project is already deployed, add it under **Settings > Environment Variables** and **Redeploy** (step 5).
+
+Leave `REVIEW_MODEL` unset. If it holds a Claude model name, remove it.
+
+What the free tier means, as read on 22 December 2026:
+
+- **Model:** the app uses `gemini-3.5-flash-lite`, which the [pricing page](https://ai.google.dev/gemini-api/docs/pricing) lists as free of charge on the free tier.
+- **Limits:** requests per minute, input tokens per minute and requests per day, counted per project; the daily count resets at midnight Pacific time. The [rate limits page](https://ai.google.dev/gemini-api/docs/rate-limits) does **not** publish the free numbers for this model. Check yours in [AI Studio](https://aistudio.google.com/rate-limit). When a limit is hit, the app says so and the ad goes to full human review.
+- **Your data:** Google uses free-tier content and answers to improve its products, and human reviewers may read it. Its [terms](https://ai.google.dev/gemini-api/terms) say not to submit sensitive, confidential or personal information. (The terms apply the paid-service data rules to users in the EEA, Switzerland and the UK.) The app asks Google not to store requests (`store: false`), which does not change the terms.
+- **Who may use it:** the same terms require the paid service for an app offered to users in the EEA, Switzerland or the UK, say the API is for professional or business use rather than consumer use, and require users to be 18 or over.
+
+**The Gemini path has been tested against a mock server, not yet against the live API.** Do the checks in step 6.
+
+### Paid: Claude, with a spend limit
 
 Anyone with the URL can run AI checks, so set the limit before you share it.
 
 1. Sign in at [platform.claude.com](https://platform.claude.com) and add billing if asked.
 2. Open [Spend limits](https://platform.claude.com/spending/spend-limits). Next to **Monthly spend limit**, choose **Set limit** (or **Adjust limit**) and enter an amount you are happy to lose.
 3. Optional, to cap this app separately: on [Workspaces](https://platform.claude.com/settings/workspaces) choose **Create workspace**, open it, then **Spend limits** and **Change limit**. (The default workspace can't have its own limit.)
-4. On [API keys](https://platform.claude.com/settings/keys), pick the workspace, choose **Create key** and copy the key. Don't put it in any file in the repository.
+4. On [API keys](https://platform.claude.com/settings/keys), pick the workspace, choose **Create key** and copy the key.
 
 ## 3. Import the project into Vercel
 
 1. In the Vercel dashboard choose **Add New… > Project** (or go to [vercel.com/new](https://vercel.com/new)).
 2. Connect GitHub if asked, and import your repository.
 3. Leave the framework (Next.js), root directory and build settings as they are.
-4. Under **Environment Variables**, add `ANTHROPIC_API_KEY` with your key. Mark it as a **Secret** if offered.
+4. Under **Environment Variables**, add `GEMINI_API_KEY` or `ANTHROPIC_API_KEY` with your key. Mark it as a **Secret** if offered.
 5. Choose **Deploy**.
 
 This first build should succeed, but the site will show an error until it has a database. That is expected.
@@ -58,7 +79,8 @@ Add these under **Settings > Environment Variables**, then redeploy.
 
 | Variable | Default | What it does |
 |---|---|---|
-| `REVIEW_MODEL` | `claude-sonnet-5-6` | Model used for the AI check |
+| `REVIEW_MODEL` | `gemini-3.5-flash-lite` or `claude-sonnet-5-6` | Model used for the AI check |
+| `REVIEW_PROVIDER` | `anthropic` when both keys are set | `gemini` or `anthropic` |
 | `AI_CHECKS_PER_IP_PER_HOUR` | `20` | AI checks one visitor may run per hour |
 | `AI_CHECKS_PER_DAY` | `400` | AI checks all visitors may run per day |
 
@@ -75,7 +97,7 @@ Use the project's production address (shown on the project overview, usually `yo
 - [ ] **Rulebook**, **Offers** and **Throughput** open.
 - [ ] **Reset demo data** removes your test ads.
 
-If the AI notice appears, the line under it says why. Check `ANTHROPIC_API_KEY` is set for Production and that you redeployed after adding it, then your spend limit and the app's hourly and daily limits. For any error page, open the project's **Logs** in Vercel.
+If the AI notice appears, the line under it says why. Check the key is set for Production and that you redeployed after adding it, then the provider's own limit (Gemini's rate limits, or your Claude spend limit) and the app's hourly and daily limits. For any error page, open the project's **Logs** in Vercel.
 
 ## Reset the demo data
 

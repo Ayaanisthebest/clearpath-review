@@ -165,7 +165,10 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Edit this ad** (approved) warns first; the approval is withdrawn when the change is saved, because `createVersion` is only allowed before that point.
 - **Uploaded files.** The type is read from the file's bytes. A PDF whose page count can't be read is rejected. Editing the text of an image ad does not change the image, so the submitter can replace or remove it.
 - **AI request.** One call with structured output, no tools, `effort: "medium"`, 45 s timeout, one retry (none after a timeout). On the default model it also asks for the API's server-side refusal fallback (beta), and retries without it if the request is rejected. Not yet tried against the live API: there is no key on the build machine.
-- **Settings:** `ANTHROPIC_API_KEY`, `REVIEW_MODEL`, `AI_CHECKS_PER_IP_PER_HOUR` (20), `AI_CHECKS_PER_DAY` (400).
+- **Providers** (`src/lib/check/providers/`). SPEC names only the Anthropic API; Gemini was added for a free option. A provider turns `ProviderRequest` (system text, user text, optional file, zod schema) into parsed JSON and does nothing else; `ai-check.ts` validates it, retries and picks the provider. Add safeguards there or in `run-check.ts`/`verify.ts`, never in a provider. `check_runs.model` is `provider/model`; the cache key includes both.
+- **Gemini.** REST `POST /v1beta/interactions` with `fetch`, no SDK: one request, and no hidden retries to fight with ours. The Interactions API is what Google's docs recommend; `generateContent` is marked legacy. `store: false`, no tools, default safety settings and thinking level. **Tested only against `scripts/mock-gemini.ts`** (`npm run verify:gemini`), never the live API. Watch on first real use: GIF uploads (the API reference lists GIF, the image guide doesn't), and the exact bad-key and 429 error bodies.
+- **Retry.** One, inside a 95 s budget with 45 s per attempt (routes allow 120 s). Never after a timeout. Gemini does not retry a bad key, unknown model or safety block; on a per-minute 429 it waits 2 s (or a `Retry-After` of up to 10 s) and only if that fits.
+- **Settings:** `GEMINI_API_KEY` or `GOOGLE_GENERATIVE_AI_API_KEY`, `REVIEW_PROVIDER`, `ANTHROPIC_API_KEY`, `REVIEW_MODEL`, `AI_CHECKS_PER_IP_PER_HOUR` (20), `AI_CHECKS_PER_DAY` (400).
 
 ## Memory, offers, dashboard
 
