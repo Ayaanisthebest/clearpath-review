@@ -1,7 +1,11 @@
 /**
  * Scores the checker on the labelled ads in eval/cases.json. Each ad goes through the real
  * check pipeline on a throwaway database. Run with `npm run eval` (code rules only), or
- * with ANTHROPIC_API_KEY set to include the AI check. Writes eval/latest.json.
+ * with GEMINI_API_KEY or ANTHROPIC_API_KEY set to include the AI check (REVIEW_PROVIDER
+ * picks when both are). Writes eval/latest.json.
+ *
+ * With Gemini, requests are spaced to stay inside the free tier: 5 a minute unless
+ * GEMINI_EVAL_RPM says otherwise. Google shows a project's real limits only in AI Studio.
  *
  * In code-only mode only the code rules are scored; expected AI findings are counted and
  * left out, not treated as misses.
@@ -26,7 +30,8 @@ process.env.PGLITE_DIR = path.join(dir, "db");
 process.env.DATABASE_URL = ""; // never touch a real database
 process.env.AI_CHECKS_PER_IP_PER_HOUR = "1000";
 process.env.AI_CHECKS_PER_DAY = "1000";
-const withAi = Boolean(process.env.ANTHROPIC_API_KEY);
+const geminiRpm = Number(process.env.GEMINI_EVAL_RPM) || 5;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 type Tally = { tp: number; fp: number; fn: number };
 const ratio = (top: number, bottom: number) => (bottom === 0 ? null : top / bottom);
@@ -41,7 +46,15 @@ async function main() {
   const { runCheck } = await import("../src/lib/check/run-check");
   const { isCodeRule } = await import("../src/lib/check/code-rules");
   const { ruleApplies } = await import("../src/lib/rules/select-rules");
-  const { getReviewModel } = await import("../src/lib/check/ai-check");
+  const { providerConfig } = await import("../src/lib/check/ai-check");
+  const { GEMINI_REASONS } = await import("../src/lib/check/providers/gemini");
+  const provider = providerConfig();
+  const withAi = provider !== null;
+  // At least a whole interval between starts, so no minute holds more than the limit.
+  const gap = provider?.name === "gemini" ? Math.ceil(60_000 / geminiRpm) : 0;
+  let lastStart = 0;
+  let limitExhausted = false;
+  if (gap) console.log(`Pacing Gemini at ${geminiRpm} requests a minute: about ${Math.ceil((24 * gap) / 60_000)} minutes.\n`);
 
   await ensureDb();
   const rules = await db.select().from(t.rules);
@@ -83,7 +96,19 @@ async function main() {
       offerId: c.linkOffer ? offers.find((o) => o.product === c.product)!.id : null,
       contentText: c.text,
     });
-    const run = await runCheck(version.id, { ip: "eval", ...(withAi ? {} : { client: null }) });
+    const check = async () => {
+      await sleep(Math.max(0, lastStart + gap - Date.now()));
+      lastStart = Date.now();
+      return runCheck(version.id, { ip: "eval", ...(withAi ? {} : { client: null }) });
+    };
+    let run = await check();
+    // Wait a full minute and try again. If that doesn't help, the day's quota is gone.
+    for (let retry = 0; retry < 2 && !limitExhausted && run.statusReason === GEMINI_REASONS.limit; retry++) {
+      console.log(`${c.id}: rate limited, waiting a minute`);
+      await sleep(60_000);
+      run = await check();
+    }
+    if (run.statusReason === GEMINI_REASONS.limit) limitExhausted = true;
     const aiRan = run.status === "ok";
     if (withAi && !aiRan) aiFailures.push(`${c.id}: ${run.statusReason}`);
     if (run.model) models.add(run.model);
@@ -108,7 +133,7 @@ async function main() {
   const result = {
     ranAt: new Date().toISOString(),
     mode: withAi ? "code rules and AI" : "code rules only",
-    model: withAi ? getReviewModel() : null,
+    model: provider ? `${provider.name}/${provider.model}` : null,
     modelsAnswered: [...models],
     cases: cases.length,
     casesExactlyRight: exact,

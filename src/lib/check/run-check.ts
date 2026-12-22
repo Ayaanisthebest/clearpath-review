@@ -29,12 +29,15 @@ import type {
 import { logEvent } from "@/lib/workflow";
 import {
   AiUnavailableError,
+  anthropicProvider,
   callAi,
-  defaultAiClient,
-  getReviewModel,
+  defaultProvider,
+  modelFor,
   PROMPT_VERSION,
   type AiClient,
   type AiInput,
+  type AiProvider,
+  type CallLimits,
 } from "./ai-check";
 import { isCodeRule, runCodeRules } from "./code-rules";
 import { takeAiCheck } from "./limits";
@@ -42,8 +45,10 @@ import { findQuote, quotesOverlap } from "./text";
 import { INJECTION_RULE_ID, injectionFinding, verifyFindings } from "./verify";
 
 export type CheckOptions = {
-  /** Replaces the Anthropic client, for tests. Null means "no API key". */
+  /** Replaces the provider with Claude on a fake client, for tests. Null means "no API key". */
   client?: AiClient | null;
+  /** Shorter timeouts, for tests. */
+  limits?: CallLimits;
   /** The visitor's address, for rate limiting. Read from the request if not given. */
   ip?: string;
 };
@@ -98,13 +103,14 @@ function codeFindings(data: Loaded, text: string): CandidateFinding[] {
   return runCodeRules({ text, product: data.asset.product, offer: data.offer?.terms ?? null }, data.rules);
 }
 
-function cacheKey(data: Loaded, input: AiInput): string {
+function cacheKey(data: Loaded, input: AiInput, provider: AiProvider): string {
   const { asset, version } = data;
   return createHash("sha256")
     .update(
       JSON.stringify([
         PROMPT_VERSION,
-        getReviewModel(),
+        provider.name,
+        provider.model,
         version.contentHash,
         asset.product,
         asset.channel,
@@ -163,7 +169,13 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
     text: version.contentText,
     file: version.fileData && version.fileMime ? { mime: version.fileMime, data: version.fileData } : null,
   };
-  const key = cacheKey(data, input);
+  const provider =
+    options.client === undefined
+      ? defaultProvider()
+      : options.client && anthropicProvider(options.client, modelFor("anthropic"));
+  if (!provider) return { status: "ai_unavailable", reason: "The AI check is not set up on this server." };
+
+  const key = cacheKey(data, input, provider);
   const done = (result: CheckResult, model: string, cached: boolean): AiOutcome => ({
     status: result.assessable ? "ok" : "could_not_assess",
     result,
@@ -172,9 +184,6 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
     key,
   });
 
-  const client = options.client === undefined ? defaultAiClient() : options.client;
-  if (!client) return { status: "ai_unavailable", reason: "The AI check is not set up on this server." };
-
   const hit = await cachedResult(key);
   if (hit) return done(hit.result, hit.model, true);
 
@@ -182,7 +191,7 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
   if (refused) return { status: "ai_unavailable", reason: refused };
 
   try {
-    const { result, model } = await callAi(input, client);
+    const { result, model } = await callAi(input, provider, options.limits);
     return done(result, model, false);
   } catch (error) {
     if (!(error instanceof AiUnavailableError)) throw error;
