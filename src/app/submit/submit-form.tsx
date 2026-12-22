@@ -72,8 +72,8 @@ export function SubmitForm({
   return (
     <div className="max-w-3xl space-y-5">
       <div className="rounded-lg border border-line bg-surface px-4 py-3">
-        <p className="text-sm font-medium text-ink">Try an example</p>
-        <div className="mt-2 flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="mr-1 text-sm font-medium text-ink">Try an example</p>
           {EXAMPLES.map((example) => (
             <Button key={example.label} type="button" size="sm" variant="secondary" onClick={() => fill(example)}>
               {example.label}
@@ -92,7 +92,7 @@ export function SubmitForm({
           <Textarea
             id="text"
             name="text"
-            rows={7}
+            rows={5}
             maxLength={20000}
             autoFocus
             aria-describedby="text-hint"
