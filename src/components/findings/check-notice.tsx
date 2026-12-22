@@ -42,14 +42,14 @@ export function CheckNotice({
   }
   if (status === "ai_unavailable") {
     return (
-      <Box tone="medium" title={`${withoutAi(ai)} Code checks ran, and this ad will get a full human review.`}>
+      <Box tone="medium" title={`${withoutAi(ai)} Code checks ran; the rest is for a human reviewer to read.`}>
         {ai === "failed" ? reason : null}
       </Box>
     );
   }
   if (status === "could_not_assess") {
     return (
-      <Box tone="medium" title="The AI could not assess this ad. Code checks ran, and this ad will get a full human review.">
+      <Box tone="medium" title="The AI could not assess this ad. Code checks ran; the rest is for a human reviewer to read.">
         {reason}
       </Box>
     );

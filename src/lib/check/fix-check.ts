@@ -36,7 +36,7 @@ export async function checkNotFinished(executor: Executor, versionId: string): P
 }
 
 export const AI_CHECK_NEEDED =
-  "The AI has not checked this version, so it can't be approved as it stands. Press “Run the full check”, then approve. You can also approve with a fix or request changes.";
+  "Approve needs an AI check of this version. Press “Run the full check”, or choose another decision.";
 export const AI_COULD_NOT_ASSESS =
   "The AI could not assess this version, so it can't be approved as it stands. Approve with a fix or request changes.";
 
