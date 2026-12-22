@@ -177,3 +177,5 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Guidance on a code-checked rule** is shown on that rule's finding cards (submitter and reviewer) for findings raised after the note was saved. It never changes what is flagged. Guidance on an AI-checked rule goes to the model, as before.
 - **Check:** `npm run verify:admin` (throwaway database).
 - **Outside my area:** the `verify:admin` script in `package.json`.
+- Image or PDF with nothing read (no AI key): both the submitter and the reviewer are told no rule has checked the ad, never "code checks ran".
+- Pasting more than 20,000 characters is no longer cut off silently: the field says how far over it is, and the server refuses it.

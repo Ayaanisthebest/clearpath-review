@@ -37,7 +37,7 @@ The ads you see on first load have findings written by hand as demo history. No 
 | Change-only re-review | Re-reading the whole ad |
 | Risk-sorted lanes and fast-track | Urgent or risky ads waiting behind clean ones. Fast-track is still a human click |
 | Offer change reopens affected ads | Hunting for approved ads with stale figures. Waiting fixes are withdrawn too |
-| Decisions become house rules and guidance | Explaining the same judgement twice (AI-checked rules only, see below) |
+| Decisions become house rules and guidance | Explaining the same judgement twice (the AI check reads guidance; code-checked rules show it on the finding) |
 
 ## How the AI is kept honest
 
@@ -97,9 +97,8 @@ Left out on purpose:
 
 Known gaps:
 
-- Guidance and new house rules only affect the **AI** check. "Remember this" on a code-checked rule saves a note that changes nothing.
-- An offer change does not re-check ads that are already in the queue or waiting for changes.
-- The approval expiry date is shown but nothing acts on it.
+- New house rules are read only by the **AI** check. Guidance on a code-checked rule is shown on its future findings; it never stops the rule flagging.
+- Expired approvals are moved to re-review when someone next opens the queue, an ad or My submissions. There is no scheduled job.
 - Images and PDFs are read by the AI. Without it, only typed text is checked.
 
 ## Run it locally

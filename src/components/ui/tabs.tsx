@@ -27,7 +27,7 @@ export function Tabs({ items, defaultTab, label }: { items: TabItem[]; defaultTa
         role="tablist"
         aria-label={label}
         onKeyDown={onKeyDown}
-        className="flex gap-1 overflow-x-auto border-b border-line"
+        className="flex flex-wrap gap-x-1 border-b border-line"
       >
         {items.map((item) => (
           <button
@@ -43,7 +43,7 @@ export function Tabs({ items, defaultTab, label }: { items: TabItem[]; defaultTa
             tabIndex={item.id === active ? 0 : -1}
             onClick={() => setActive(item.id)}
             className={cn(
-              "-mb-px whitespace-nowrap border-b-2 px-4 py-2.5 text-sm font-medium -outline-offset-2",
+              "-mb-px whitespace-nowrap border-b-2 px-3 py-2.5 sm:px-4 text-sm font-medium -outline-offset-2",
               item.id === active ? "border-accent text-accent" : "border-transparent text-muted hover:text-ink",
             )}
           >

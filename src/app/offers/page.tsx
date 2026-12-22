@@ -22,7 +22,7 @@ export default async function OffersPage() {
     <>
       <PageHeader
         title="Offers"
-        description="The terms ads are checked against. When an offer changes, its approved ads and waiting fixes come back for re-review."
+        description="The terms ads are checked against. When an offer changes, its approved ads and waiting fixes come back for re-review, and ads still in progress are checked again."
       />
       {offers.length === 0 ? (
         <EmptyState title="No offers yet">Use Reset demo data in the top bar to restore them.</EmptyState>

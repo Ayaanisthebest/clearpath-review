@@ -185,11 +185,11 @@ export default async function DashboardPage() {
               Rules appear here once a check or a reviewer flags something.
             </EmptyState>
           ) : (
-            <Table label="Rules flagged most" head={["Rule", "Times flagged", "Dismiss rate"]}>
+            <Table wrap label="Rules flagged most" head={["Rule", "Times flagged", "Dismiss rate"]}>
               {m.topRules.map((rule) => (
                 <tr key={rule.id}>
                   <Td>
-                    <div className="w-64">
+                    <div className="min-w-0 sm:w-64">
                       <Link href={`/rules#${rule.id}`} className="text-accent underline">
                         {rule.name}
                       </Link>
@@ -207,7 +207,7 @@ export default async function DashboardPage() {
           {m.partners.length === 0 ? (
             <EmptyState title="No partners yet">Partners appear here once affiliates are set up.</EmptyState>
           ) : (
-            <Table label="Partners" head={["Partner", "Status", "Ads sent", "First-pass rate"]}>
+            <Table wrap label="Partners" head={["Partner", "Status", "Ads sent", "First-pass rate"]}>
               {m.partners.map((record) => (
                 <tr key={record.partner.id}>
                   <Td>{record.partner.name}</Td>

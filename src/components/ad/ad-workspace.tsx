@@ -12,7 +12,7 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog } from "@/components/ui/dialog";
 import { Textarea } from "@/components/ui/textarea";
 import { applyFix } from "@/lib/check/text";
-import { getNextStep, getPrimaryAction } from "@/lib/labels";
+import { getNextStep, getPrimaryAction, MAX_FILE_BYTES, MAX_TEXT_CHARS, overLimitMessage } from "@/lib/labels";
 import type { AssetState, CheckStatus, Role } from "@/lib/types";
 import { CheckProgress } from "./check-progress";
 import { DiffView } from "./diff-view";
@@ -40,6 +40,8 @@ export type WorkspaceProps = {
   approval: ReactNode;
   /** "Approval expires in n days", when that is close. */
   expiryNotice: string | null;
+  /** Changes whenever "Edit details" saves something. */
+  detailsKey: string;
 };
 
 export function AdWorkspace(props: WorkspaceProps) {
@@ -51,8 +53,11 @@ export function AdWorkspace(props: WorkspaceProps) {
   const [failed, setFailed] = useState<string | null>(null);
   const [removeFile, setRemoveFile] = useState(false);
   const [newFile, setNewFile] = useState(false);
+  const [fileError, setFileError] = useState<string | null>(null);
   const [warnEdit, setWarnEdit] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // An error belongs to the details it happened under: changing them in "Edit details" clears it.
+  const [failure, setFailure] = useState<{ message: string; detailsKey: string } | null>(null);
+  const error = failure?.detailsKey === props.detailsKey ? failure.message : null;
   const [busy, setBusy] = useState<"check" | "other" | null>(null);
   const [pending, startTransition] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
@@ -65,16 +70,18 @@ export function AdWorkspace(props: WorkspaceProps) {
   const showEditor = editable && editing;
 
   function run(kind: "check" | "other", action: () => Promise<ActionResult>) {
-    setError(null);
+    setFailure(null);
     setBusy(kind);
     startTransition(async () => {
       const result = await action();
-      setError(result.error);
+      setFailure(result.error ? { message: result.error, detailsKey: props.detailsKey } : null);
       setBusy(null);
     });
   }
 
   function save(intent: "check" | "submit") {
+    // The editor already says how far over the limit the text is.
+    if (draft.length > MAX_TEXT_CHARS) return;
     const data = new FormData();
     data.set("text", draft);
     data.set("intent", intent);
@@ -101,9 +108,14 @@ export function AdWorkspace(props: WorkspaceProps) {
     setEditing(true);
   }
 
+  // While editing an approved ad or one with a fix waiting, the next step is to send the edit.
+  const sendingOwn = editing && (state === "approved" || state === "fix_offered");
   const primaryLabel = getPrimaryAction(state, role);
-  const primary =
-    state === "draft" || state === "changes_requested" ? (
+  const primary = sendingOwn ? (
+    <Button type="button" disabled={pending || (state === "approved" && !dirty)} onClick={() => save(state === "approved" ? "check" : "submit")}>
+      {state === "approved" ? "Save and send for re-review" : "Submit my edit to Compliance"}
+    </Button>
+  ) : state === "draft" || state === "changes_requested" ? (
       <Button type="button" disabled={pending} onClick={() => save("submit")}>
         {primaryLabel}
       </Button>
@@ -124,7 +136,13 @@ export function AdWorkspace(props: WorkspaceProps) {
         state={state}
         role={role}
         detail={
-          warning || dirty
+          sendingOwn
+            ? state === "approved"
+              ? `You are editing an approved ad. Saving a change withdraws the approval.${props.expiryNotice ? ` ${props.expiryNotice}.` : ""}`
+              : "You are writing your own version. Submit it to Compliance, or accept the reviewer's wording below."
+            : !text.trim() && state === "draft" && !dirty
+            ? "No checks ran, because no text was read from your file. Type the ad's words and re-check, or submit it for a full human review."
+            : warning || dirty
             ? `${getNextStep(state, role)}${dirty ? " Your edits are saved and checked when you submit." : warning}`
             : props.expiryNotice
               ? `${getNextStep(state, role)} ${props.expiryNotice}.`
@@ -220,11 +238,20 @@ export function AdWorkspace(props: WorkspaceProps) {
             </CardHeader>
             <CardBody>
               {showEditor ? (
-                <Textarea aria-label="Ad text" rows={14} maxLength={20000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                <>
+                  <Textarea aria-label="Ad text" rows={14} value={draft} onChange={(e) => setDraft(e.target.value)} />
+                  {draft.length > MAX_TEXT_CHARS ? (
+                    <p role="alert" className="mt-2 text-sm text-high">
+                      {overLimitMessage(draft.length)}
+                    </p>
+                  ) : null}
+                </>
               ) : draft ? (
                 <HighlightedText text={draft} highlights={unresolved} focused={focused} onSelect={select} />
               ) : (
-                <p className="text-muted">No text was read from the file.</p>
+                <p className="text-muted">
+                  No text was read from the file.{editable ? " Choose Edit text to type the ad's words." : ""}
+                </p>
               )}
             </CardBody>
           </Card>
@@ -244,7 +271,7 @@ export function AdWorkspace(props: WorkspaceProps) {
                   // eslint-disable-next-line @next/next/no-img-element
                   <img src={file.url} alt="The uploaded ad" className="max-w-full rounded border border-line" />
                 )}
-                <p className="text-sm text-muted">The text shown above was read from this file or typed with it.</p>
+                {text ? <p className="text-sm text-muted">The text shown above was read from this file or typed with it.</p> : null}
               </CardBody>
             </Card>
           ) : null}
@@ -258,10 +285,21 @@ export function AdWorkspace(props: WorkspaceProps) {
                     ref={fileInput}
                     type="file"
                     accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
-                    onChange={(e) => setNewFile(Boolean(e.target.files?.length))}
+                    onChange={(e) => {
+                      // A larger file would be refused by the server before the app could say why.
+                      const tooBig = (e.target.files?.[0]?.size ?? 0) > MAX_FILE_BYTES;
+                      if (tooBig) e.target.value = "";
+                      setFileError(tooBig ? "That file is over 4 MB. Choose a smaller one." : null);
+                      setNewFile(Boolean(e.target.files?.length));
+                    }}
                     className="mt-1.5 block w-full text-sm"
                   />
                 </label>
+                {fileError ? (
+                  <p role="alert" className="text-sm text-high">
+                    {fileError}
+                  </p>
+                ) : null}
                 {file ? (
                   <>
                     <label className="flex items-center gap-2 text-sm text-ink">
@@ -312,6 +350,8 @@ export function AdWorkspace(props: WorkspaceProps) {
               reason={props.check?.reason ?? null}
               findingCount={unresolved.length}
               ruleCount={props.check?.ruleCount ?? 0}
+              hasText={text.trim() !== ""}
+              editable={editable}
             />
           ) : (
             <p className="text-sm text-muted">This version is the reviewer&apos;s wording, approved as it stands.</p>

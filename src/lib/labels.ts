@@ -232,3 +232,13 @@ export function getExpiryNotice(expiresAt: Date | string, now: Date = new Date()
   if (days <= 0) return "Approval expires today";
   return `Approval expires in ${days} ${days === 1 ? "day" : "days"}`;
 }
+
+/** The longest ad text that can be checked (SPEC section 7 step 2). */
+export const MAX_TEXT_CHARS = 20_000;
+/** The largest image or PDF that can be uploaded. */
+export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
+export function overLimitMessage(length: number): string {
+  const over = (length - MAX_TEXT_CHARS).toLocaleString("en-US");
+  return `That is ${over} characters over the ${MAX_TEXT_CHARS.toLocaleString("en-US")} limit. Shorten the text before it can be checked.`;
+}

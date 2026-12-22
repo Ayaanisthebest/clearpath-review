@@ -65,6 +65,8 @@ export default async function ReviewPage({
     ? null
     : !latestCheckRun
       ? "This version has not been checked. Read the whole ad yourself."
+      : !currentVersion.contentText.trim()
+        ? "No checks ran: no text could be read from this upload. Read the file yourself before you decide."
       : latestCheckRun.status !== "ok"
         ? `The AI check ${latestCheckRun.status === "could_not_assess" ? "could not assess this ad" : "could not run"}. Code checks ran, and this ad needs a full human review.${latestCheckRun.statusReason ? ` (${latestCheckRun.statusReason})` : ""}`
         : null;

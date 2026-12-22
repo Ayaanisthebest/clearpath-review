@@ -7,14 +7,12 @@ import { Field } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Select, toOptions } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { CHANNEL_LABELS, PRODUCT_LABELS } from "@/lib/labels";
+import { CHANNEL_LABELS, MAX_FILE_BYTES, MAX_TEXT_CHARS, overLimitMessage, PRODUCT_LABELS } from "@/lib/labels";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import type { AssetSource, Channel, Product, Rule } from "@/lib/types";
 import { checkAdAction } from "./actions";
 import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT } from "./defaults";
 import { EXAMPLES, type Example } from "./examples";
-
-const MAX_FILE_BYTES = 4 * 1024 * 1024;
 
 export function SubmitForm({
   source,
@@ -88,12 +86,16 @@ export function SubmitForm({
       </div>
 
       <form onSubmit={onSubmit} className="space-y-4">
-        <Field label="Ad text" htmlFor="text" hint="Paste your ad and press Check my ad. You can upload a file instead, or as well.">
+        <Field
+          label="Ad text"
+          htmlFor="text"
+          error={values.text.length > MAX_TEXT_CHARS ? overLimitMessage(values.text.length) : null}
+          hint="Paste your ad and press Check my ad. You can upload a file instead, or as well.">
           <Textarea
             id="text"
             name="text"
             rows={5}
-            maxLength={20000}
+            aria-invalid={values.text.length > MAX_TEXT_CHARS || undefined}
             autoFocus
             aria-describedby="text-hint"
             value={values.text}

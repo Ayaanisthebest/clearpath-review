@@ -180,7 +180,9 @@ export function ReviewWorkspace({
                       Download the uploaded PDF
                     </a>
                   )}
-                  <p className="text-sm text-muted">Text read from the upload:</p>
+                  <p className="text-sm text-muted">
+                    {text ? "Text read from the upload:" : "No text could be read from the upload. Read the file itself."}
+                  </p>
                 </div>
               ) : null}
               <div ref={textRef}>
@@ -218,7 +220,9 @@ export function ReviewWorkspace({
                 count={group.list.length + extra.length}
                 empty={
                   group.title === "Findings"
-                    ? "No known-rule matches. A reviewer still decides."
+                    ? text
+                      ? "No known-rule matches. A reviewer still decides."
+                      : "No rule has checked this ad, because no text was read from it."
                     : `No ${group.title.toLowerCase()} findings.`
                 }
               >

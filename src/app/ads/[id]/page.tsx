@@ -5,7 +5,7 @@ import { EditDetails } from "@/components/ad/edit-details";
 import { History } from "@/components/ad/history";
 import type { FindingCardData } from "@/components/findings/types";
 import { PageHeader } from "@/components/layout/page-header";
-import { RoleNotice } from "@/components/layout/role-notice";
+import { OtherPersonsAd } from "@/components/layout/role-notice";
 import { Tabs } from "@/components/ui/tabs";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
@@ -31,7 +31,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
   if (!detail) notFound();
   const { asset, currentVersion, latestCheckRun, decisions, approval } = detail;
   if (!canAccessAsset(user, asset)) {
-    return <RoleNotice needs="submitter" userId={asset.submitterId} redirectTo={`/ads/${id}`} />;
+    return <OtherPersonsAd owner={detail.submitter} redirectTo={`/ads/${id}`} />;
   }
   const [events, versions, rules, offers] = await Promise.all([
     getEventsForAsset(id),
@@ -138,6 +138,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                 }
                 changesNote={changes?.note ? { note: changes.note, reviewer: changes.reviewerName } : null}
                 approval={approval ? <ApprovalCard approval={approval} /> : null}
+                detailsKey={[asset.title, asset.launchDate, asset.product, asset.channel, asset.audience, asset.placement, asset.offerId].join("|")}
                 expiryNotice={approval ? getExpiryNotice(approval.expiresAt) : null}
               />
             ),

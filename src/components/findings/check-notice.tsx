@@ -6,17 +6,33 @@ export function CheckNotice({
   reason,
   findingCount,
   ruleCount,
+  hasText,
+  editable,
 }: {
   /** Null when this version was never checked. */
   status: CheckStatus | null;
   reason: string | null;
   findingCount: number;
   ruleCount: number;
+  /** False for an upload whose words nobody has read, so no rule has looked at anything. */
+  hasText: boolean;
+  /** Whether the person reading can change the ad now. */
+  editable: boolean;
 }) {
   if (status === null) {
     return (
       <Box tone="medium" title="This version has not been checked">
         Choose Re-check to check it against the rules.
+      </Box>
+    );
+  }
+  if (!hasText) {
+    return (
+      <Box tone="medium" title="The check could not run: no text was read from this file.">
+        {reason ? `${reason} ` : ""}
+        {editable
+          ? "To check it, choose Edit text, type the ad's words and choose Re-check. You can also submit it as it is, and a reviewer will read the file."
+          : "A reviewer will read the file."}
       </Box>
     );
   }

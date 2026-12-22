@@ -27,6 +27,23 @@ export default async function AdsPage() {
           Check your first ad to see it here.
         </EmptyState>
       ) : (
+        <>
+        {/* On a phone the state has to be visible without scrolling sideways, so each ad is a card. */}
+        <ul className="space-y-3 md:hidden">
+          {items.map(({ asset, unresolvedFindings }) => (
+            <li key={asset.id} className="space-y-2 rounded-lg border border-line bg-surface px-4 py-3">
+              <Link href={`/ads/${asset.id}`} className="block break-words font-medium text-accent underline">
+                {asset.title}
+              </Link>
+              <StateBadge state={asset.state} role={user.role} />
+              <p className="text-sm text-muted">
+                {PRODUCT_LABELS[asset.product]} · {CHANNEL_LABELS[asset.channel]} · {unresolvedFindings} open{" "}
+                {unresolvedFindings === 1 ? "finding" : "findings"} · launch {formatDate(asset.launchDate)}
+              </p>
+            </li>
+          ))}
+        </ul>
+        <div className="hidden md:block">
         <Table label="My submissions" head={["Title", "Product", "Channel", "State", "Open findings", "Launch date", "Last update"]}>
           {items.map(({ asset, unresolvedFindings }) => (
             <tr key={asset.id}>
@@ -46,6 +63,8 @@ export default async function AdsPage() {
             </tr>
           ))}
         </Table>
+        </div>
+        </>
       )}
     </>
   );

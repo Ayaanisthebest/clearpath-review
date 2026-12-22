@@ -1,8 +1,8 @@
 /** Limits on what can be checked (SPEC section 7 step 2). Server only. */
 import { inflateSync } from "node:zlib";
+import { MAX_FILE_BYTES, MAX_TEXT_CHARS } from "@/lib/labels";
 
-export const MAX_TEXT_CHARS = 20_000;
-export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+export { MAX_FILE_BYTES, MAX_TEXT_CHARS };
 
 export class InputError extends Error {
   override name = "InputError";

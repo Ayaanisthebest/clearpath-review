@@ -39,3 +39,25 @@ export function RoleNotice({
     </EmptyState>
   );
 }
+
+/** Shown to a marketer or affiliate who opens someone else's ad. */
+export function OtherPersonsAd({ owner, redirectTo }: { owner: { id: string; name: string }; redirectTo: string }) {
+  const switchable = SWITCHABLE_USER_IDS.includes(owner.id);
+  return (
+    <EmptyState
+      title={`This ad belongs to ${owner.name}`}
+      action={
+        <div className="flex flex-wrap justify-center gap-3">
+          <ButtonLink href="/ads">Back to my submissions</ButtonLink>
+          {switchable ? (
+            <SwitchUserButton userId={owner.id} redirectTo={redirectTo} variant="secondary">
+              Switch to {owner.name}
+            </SwitchUserButton>
+          ) : null}
+        </div>
+      }
+    >
+      You can only open your own ads. {switchable ? "In this demo you can switch user without signing in." : "The reviewer can open this one from the review queue."}
+    </EmptyState>
+  );
+}
