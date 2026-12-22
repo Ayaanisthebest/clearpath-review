@@ -4,7 +4,15 @@ import { useState, useTransition } from "react";
 import { runCheckAction } from "@/app/review/actions";
 import { Button } from "@/components/ui/button";
 
-export function RunCheckButton({ assetId, versionId }: { assetId: string; versionId: string }) {
+export function RunCheckButton({
+  assetId,
+  versionId,
+  label = "Run the check",
+}: {
+  assetId: string;
+  versionId: string;
+  label?: string;
+}) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   return (
@@ -15,7 +23,7 @@ export function RunCheckButton({ assetId, versionId }: { assetId: string; versio
         disabled={pending}
         onClick={() => startTransition(async () => setError((await runCheckAction({ assetId, versionId })).error ?? null))}
       >
-        {pending ? "Checking…" : "Run the check"}
+        {pending ? "Checking…" : label}
       </Button>
       {error ? (
         <p role="alert" className="text-sm text-high">

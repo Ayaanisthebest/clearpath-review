@@ -2,6 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { StatusBanner } from "@/components/layout/status-banner";
+import { checkBanner } from "@/components/review/check-banner";
 import { DoneNotice } from "@/components/review/done-notice";
 import { getReReview, getRuleChoices, toView } from "@/components/review/load-review";
 import { RunCheckButton } from "@/components/review/run-check-button";
@@ -9,6 +10,7 @@ import { ReviewWorkspace } from "@/components/review/workspace";
 import { RiskBadge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
 import { ensureDb } from "@/db";
+import { defaultProvider } from "@/lib/check/ai-check";
 import {
   CHANNEL_LABELS,
   DECISION_LABELS,
@@ -64,15 +66,16 @@ export default async function ReviewPage({
   const lastDecision = decisions[0];
   const expiry = approval ? getExpiryNotice(approval.expiresAt) : null;
 
+  const unread = reviewable && latestCheckRun !== null && !currentVersion.contentText.trim();
+  const banner =
+    reviewable && latestCheckRun && !unread ? checkBanner(latestCheckRun, defaultProvider() !== null) : null;
   const warning = !reviewable
     ? null
     : !latestCheckRun
       ? "This version has not been checked. Read the whole ad yourself."
-      : !currentVersion.contentText.trim()
+      : unread
         ? "No checks ran: no text could be read from this upload. Read the file yourself before you decide."
-      : latestCheckRun.status !== "ok"
-        ? `The AI check ${latestCheckRun.status === "could_not_assess" ? "could not assess this ad" : "could not run"}. Code checks ran, and this ad needs a full human review.${latestCheckRun.statusReason ? ` (${latestCheckRun.statusReason})` : ""}`
-        : null;
+        : (banner?.message ?? null);
 
   return (
     <div className="space-y-5">
@@ -135,7 +138,12 @@ export default async function ReviewPage({
       ) : null}
       {reviewable && !latestCheckRun ? <RunCheckButton assetId={asset.id} versionId={currentVersion.id} /> : null}
       {warning ? (
-        <p className="rounded-lg border border-medium-line bg-medium-soft px-4 py-3 text-sm">{warning}</p>
+        <div className="space-y-2 rounded-lg border border-medium-line bg-medium-soft px-4 py-3 text-sm">
+          <p>{warning}</p>
+          {banner?.canRun ? (
+            <RunCheckButton assetId={asset.id} versionId={currentVersion.id} label="Run the full check" />
+          ) : null}
+        </div>
       ) : null}
       {latestCheckRun?.injectionSuspected ? (
         <p className="rounded-lg border border-high-line bg-high-soft px-4 py-3 text-sm text-high">
