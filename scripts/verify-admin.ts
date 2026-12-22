@@ -192,6 +192,7 @@ async function main() {
       placement: "Feed", launchDate: "2027-03-01", offerId: "o_personal_loan", contentText: version.contentText,
     });
     await w.submitAsset({ assetId: asset.id, actorId: "u_maya" });
+    await runCodeChecksOnly(asset.currentVersionId);
     return w.approveWithFix({ assetId: asset.id, actorId: "u_priya", fixText: `${version.contentText} Terms apply.` });
   }
   const changed = await saveOffer({ offerId: "o_personal_loan", actorId: "u_priya", typed: typed({ apr_min: "8.99" }) });

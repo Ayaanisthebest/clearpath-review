@@ -278,7 +278,7 @@ export function ReviewWorkspace({
         </div>
       </div>
 
-      {reviewable ? <DecisionBar assetId={assetId} versionId={versionId} text={text} findings={findings} /> : null}
+      {reviewable ? <DecisionBar assetId={assetId} versionId={versionId} text={text} findings={findings} hasFile={file !== null} /> : null}
 
       <Dialog open={adding !== null} onClose={() => setAdding(null)} title="Add a finding" wide>
         <AddFindingForm

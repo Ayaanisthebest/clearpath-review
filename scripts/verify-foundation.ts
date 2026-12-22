@@ -18,6 +18,7 @@ async function main() {
   const { resetDatabase } = await import("../src/db/seed");
   const t = await import("../src/db/schema");
   const q = await import("../src/lib/queries");
+  const { markCheckRunning } = await import("../src/lib/check/fix-check");
   const w = await import("../src/lib/workflow");
   const { formatDate, getExpiryNotice } = await import("../src/lib/labels");
 
@@ -92,11 +93,30 @@ async function main() {
   assert.equal((await w.resubmit(as(maya))).state, "with_compliance");
   assert((await q.getQueueLanes()).re_reviews.some((i) => i.asset.id === assetId), "resubmitted ad is a re-review");
 
+  // A check must have finished on the current version before it can be approved.
+  const checked = async (id: string) => {
+    const [row] = await db.select().from(t.assets).where(eq(t.assets.id, id));
+    await db.insert(t.checkRuns).values({ id: `run_${Math.random()}`, versionId: row.currentVersionId, status: "ok", ruleIdsChecked: [], passedRuleIds: [] });
+  };
+  await fails(w.approve(as(priya)), /not been checked/);
+  await fails(w.approveWithFix({ ...as(priya), fixText: "Priya's text" }), /unchanged/);
+  await w.requestChanges({ ...as(priya), note: "Drop the artwork" });
+  await w.createVersion({ ...as(maya), contentText: "Second text", fileMime: null, fileData: null });
+  await w.resubmit(as(maya));
+  await fails(w.approveWithFix({ ...as(priya), fixText: "Priya's text" }), /not been checked/);
+  await checked(assetId);
+  const done = await markCheckRunning((await q.getAssetDetail(assetId))!.currentVersion.id);
+  await fails(w.approve(as(priya)), /still running/);
+  await fails(w.approveWithFix({ ...as(priya), fixText: "Priya's text" }), /still running/);
+  await done();
+  await fails(w.approveWithFix({ ...as(priya), fixText: "Guaranteed approval for all." }), /still breaks a rule/);
+
   await fails(w.approveWithFix({ ...as(priya), fixText: "Second text" }), /same as the current/);
   assert.equal((await w.approveWithFix({ ...as(priya), fixText: "Priya's text" })).state, "fix_offered");
   await fails(w.declineFix(as(maya)), /Save your own edit/);
   await w.createVersion({ ...as(maya), contentText: "Maya's own text" });
   assert.equal((await w.declineFix(as(maya))).state, "with_compliance");
+  await checked(assetId);
 
   await w.approveWithFix({ ...as(priya), fixText: "Priya's second text" });
   const accepted = await w.acceptFix(as(maya));
@@ -125,6 +145,7 @@ async function main() {
       severity: "low",
     });
   await addFinding();
+  await checked(assetId);
   await fails(w.approve(as(priya)), /open finding/);
   await db.update(t.findings).set({ status: "agreed" }).where(eq(t.findings.id, "f_test"));
   await fails(w.approve(as(priya)), /You agreed/);
@@ -157,6 +178,7 @@ async function main() {
   await fails(w.resubmit(own), /Edit the ad/);
   await w.updateAssetUse({ ...own, channel: "email" });
   assert.equal((await w.resubmit(own)).state, "with_compliance");
+  await checked(extra.asset.id);
   await w.approveWithFix({ ...byPriya, fixText: "Details text, fixed" });
   const withdrawn = await w.updateAssetUse({ ...own, offerId: null });
   assert.deepEqual([withdrawn.state, withdrawn.offerId], ["needs_re_review", null]);

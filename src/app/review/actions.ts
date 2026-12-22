@@ -4,6 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { checkFixText, runCheck } from "@/lib/check/run-check";
 import { locateQuote } from "@/components/review/text";
 import { DISMISS_REASONS } from "@/components/review/types";
 import { db, ensureDb, type Tx } from "@/db";
@@ -15,7 +16,7 @@ import { getCurrentUser } from "@/lib/session";
 import { SEVERITIES, type User } from "@/lib/types";
 import { approve, approveWithFix, logEvent, requestChanges, WorkflowError } from "@/lib/workflow";
 
-export type ActionResult = { error?: string; nextHref?: string };
+export type ActionResult = { error?: string; nextHref?: string; warnings?: string[] };
 
 const id = z.string().min(1).max(80);
 const target = z.object({ assetId: id, versionId: id });
@@ -307,11 +308,37 @@ export async function approveWithFixAction(input: {
   versionId: string;
   fixText: string;
   note?: string;
+  /** The reviewer has read the warnings about this exact text. */
+  acknowledged?: boolean;
 }): Promise<ActionResult> {
-  const schema = target.extend({ fixText: z.string().max(20_000), note: note.optional() });
-  return decide(schema, input, ({ assetId, fixText, note }, actorId) =>
-    approveWithFix({ assetId, actorId, fixText: fixText.replace(/\r\n/g, "\n"), note }),
-  );
+  return attempt(async () => {
+    const schema = target.extend({ fixText: z.string().max(20_000), note: note.optional(), acknowledged: z.boolean().optional() });
+    const data = schema.parse(input);
+    const user = await reviewer();
+    await reviewable(db, data);
+    const fixText = data.fixText.replace(/\r\n/g, "\n");
+    const version = await getVersion(data.versionId);
+    if (!version) throw new WorkflowError(STALE);
+    // For an ad with a file, approveWithFix refuses, so there is nothing to check first.
+    if (!data.acknowledged && !version.fileData && fixText.trim()) {
+      const { blocking, warnings } = await checkFixText(version.id, fixText);
+      if (blocking.length > 0) throw new WorkflowError(`The fixed text still breaks a rule. ${blocking.join("; ")}.`);
+      if (warnings.length > 0) return { warnings };
+    }
+    await approveWithFix({ assetId: data.assetId, actorId: user.id, fixText, note: data.note });
+    return afterDecision(data.assetId);
+  });
+}
+
+/** For a version no check has finished on, such as an accepted fix whose approval expired. */
+export async function runCheckAction(input: { assetId: string; versionId: string }): Promise<ActionResult> {
+  return attempt(async () => {
+    const data = target.parse(input);
+    await reviewer();
+    await reviewable(db, data);
+    await runCheck(data.versionId);
+    refresh();
+  });
 }
 
 export async function requestChangesAction(input: {

@@ -20,11 +20,13 @@ export function DecisionBar({
   versionId,
   text,
   findings,
+  hasFile,
 }: {
   assetId: string;
   versionId: string;
   text: string;
   findings: FindingView[];
+  hasFile: boolean;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -32,6 +34,9 @@ export function DecisionBar({
   const [error, setError] = useState<string | null>(null);
   const [fixText, setFixText] = useState("");
   const [fixNote, setFixNote] = useState("");
+  // Warnings about one exact text. Editing the text clears them.
+  const [warned, setWarned] = useState<{ text: string; warnings: string[] } | null>(null);
+  const [acknowledged, setAcknowledged] = useState(false);
   const [changeNote, setChangeNote] = useState("");
 
   const open = findings.filter((finding) => finding.status === "open").length;
@@ -44,6 +49,10 @@ export function DecisionBar({
     startTransition(async () => {
       const result = await action();
       if (result.error) setError(result.error);
+      else if (result.warnings) {
+        setWarned({ text: fixText, warnings: result.warnings });
+        setAcknowledged(false);
+      }
       else if (result.nextHref) router.push(result.nextHref);
     });
   }
@@ -67,6 +76,7 @@ export function DecisionBar({
       </p>
     ) : null;
   const unchanged = fixText.trim() === text.trim();
+  const warnings = warned?.text === fixText ? warned.warnings : null;
 
   return (
     <div className="sticky bottom-0 z-10 -mx-4 border-t border-line-strong bg-surface px-4 py-3 shadow-[0_-4px_12px_rgba(23,32,44,0.08)] sm:-mx-6 sm:px-6">
@@ -89,7 +99,7 @@ export function DecisionBar({
               {pending && !dialog ? "Approving…" : "Approve"}
             </Button>
           ) : null}
-          <Button type="button" size="sm" variant={agreed.length > 0 ? "primary" : "secondary"} disabled={pending} onClick={() => show("fix")}>
+          <Button type="button" size="sm" variant={agreed.length > 0 ? "primary" : "secondary"} disabled={pending || hasFile} onClick={() => show("fix")}>
             Approve with this fix
           </Button>
           <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => show("changes")}>
@@ -97,6 +107,11 @@ export function DecisionBar({
           </Button>
         </div>
       </div>
+      {hasFile ? (
+        <p className="mt-1.5 text-sm text-muted">
+          This ad has an image or PDF, which a text fix would leave unchanged. Use Request changes instead.
+        </p>
+      ) : null}
       {dialog ? null : problem}
       <p className="mt-1.5 hidden text-xs text-muted md:block">
         Keyboard: <kbd>a</kbd> agree · <kbd>d</kbd> dismiss · <kbd>j</kbd> / <kbd>k</kbd> next / previous finding
@@ -106,7 +121,7 @@ export function DecisionBar({
         <form
           onSubmit={(event) => {
             event.preventDefault();
-            run(() => approveWithFixAction({ assetId, versionId, fixText, note: fixNote }));
+            run(() => approveWithFixAction({ assetId, versionId, fixText, note: fixNote, acknowledged: warnings !== null && acknowledged }));
           }}
           className="space-y-4"
         >
@@ -134,13 +149,27 @@ export function DecisionBar({
           <Field label="Note to marketing" htmlFor="fix-note" optional>
             <Textarea id="fix-note" rows={2} maxLength={2000} value={fixNote} onChange={(e) => setFixNote(e.target.value)} />
           </Field>
+          {warnings ? (
+            <div className="rounded-md border border-medium-line bg-medium-soft px-3 py-2 text-sm">
+              <p className="font-medium">Check these before you send the fix:</p>
+              <ul className="list-disc pl-5">
+                {warnings.map((warning) => (
+                  <li key={warning}>{warning}</li>
+                ))}
+              </ul>
+              <label className="mt-2 flex items-center gap-2">
+                <input type="checkbox" checked={acknowledged} onChange={(e) => setAcknowledged(e.target.checked)} />
+                I have read these and want to send this wording.
+              </label>
+            </div>
+          ) : null}
           {unchanged ? <p className="text-sm text-muted">Change the text to offer a fix.</p> : null}
           {problem}
           <div className="flex flex-wrap justify-end gap-3">
             <Button type="button" variant="secondary" onClick={() => setDialog(null)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || unchanged}>
+            <Button type="submit" disabled={pending || unchanged || (warnings !== null && !acknowledged)}>
               {pending ? "Sending…" : "Send fix"}
             </Button>
           </div>

@@ -4,6 +4,7 @@ import { PageHeader } from "@/components/layout/page-header";
 import { StatusBanner } from "@/components/layout/status-banner";
 import { DoneNotice } from "@/components/review/done-notice";
 import { getReReview, getRuleChoices, toView } from "@/components/review/load-review";
+import { RunCheckButton } from "@/components/review/run-check-button";
 import { ReviewWorkspace } from "@/components/review/workspace";
 import { RiskBadge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
@@ -24,6 +25,8 @@ import { getCurrentUser } from "@/lib/session";
 import { expireApprovals } from "@/lib/workflow";
 
 export const metadata = { title: "Review" };
+// Running a check waits for the AI.
+export const maxDuration = 120;
 
 export default async function ReviewPage({
   params,
@@ -130,6 +133,7 @@ export default async function ReviewPage({
       {!reviewable && asset.state !== "approved" && lastDecision?.note ? (
         <p className="text-sm text-muted">Your note: “{lastDecision.note}”</p>
       ) : null}
+      {reviewable && !latestCheckRun ? <RunCheckButton assetId={asset.id} versionId={currentVersion.id} /> : null}
       {warning ? (
         <p className="rounded-lg border border-medium-line bg-medium-soft px-4 py-3 text-sm">{warning}</p>
       ) : null}

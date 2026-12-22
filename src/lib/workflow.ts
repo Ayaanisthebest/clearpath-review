@@ -5,6 +5,7 @@ import * as t from "@/db/schema";
 import { approvalCounterKey, approvalExpiry, buildApprovalRecord, formatApprovalCode } from "@/lib/approval";
 import { contentHash } from "@/lib/content-hash";
 import { canAccessAsset } from "@/lib/access";
+import { checkNotFinished, codeCheckFix, describeFinding } from "@/lib/check/fix-check";
 import { formatDate } from "@/lib/labels";
 import type {
   Asset,
@@ -114,6 +115,7 @@ async function updateAsset(tx: Tx, assetId: string, values: Partial<Asset>): Pro
   return asset;
 }
 
+const FILE_FIX = "A text fix leaves the image or PDF unchanged, so it can't be approved this way.";
 const NOT_IN_REVIEW = "This ad is not waiting for a review. It may already have been decided.";
 const NO_APPROVAL = { approvedVersionId: null, approvalCode: null, approvalExpiresAt: null };
 
@@ -551,6 +553,7 @@ export async function acceptFix(input: Actor): Promise<{ asset: Asset; version: 
     const reviewer = await loadActor(tx, decision.reviewerId);
     // Build on the version the reviewer saw. The submitter may have saved edits since.
     const reviewed = await loadVersion(tx, decision.versionId);
+    if (reviewed.fileData) throw new WorkflowError(`${FILE_FIX} Save your own version with new artwork instead.`);
     const current = await loadVersion(tx, asset.currentVersionId);
     const version = await insertVersion(tx, asset, {
       number: current.number + 1,
@@ -621,6 +624,8 @@ export async function approve(input: Actor & { note?: string | null }): Promise<
     if ((await countFindings(tx, asset.currentVersionId, ["agreed"])) > 0) {
       throw new WorkflowError("You agreed with a finding. Approve with a fix or request changes instead.");
     }
+    const unfinished = await checkNotFinished(tx, asset.currentVersionId);
+    if (unfinished) throw new WorkflowError(unfinished);
     const version = await loadVersion(tx, asset.currentVersionId);
     const decision = await insertDecision(tx, {
       assetId: asset.id,
@@ -651,9 +656,16 @@ export async function approveWithFix(input: Actor & { fixText: string; note?: st
     const { actor, asset } = await asReviewer(tx, input);
     requireState(asset, ["with_compliance", "needs_re_review"], NOT_IN_REVIEW);
     const version = await loadVersion(tx, asset.currentVersionId);
+    if (version.fileData) throw new WorkflowError(FILE_FIX);
+    const unfinished = await checkNotFinished(tx, version.id);
+    if (unfinished) throw new WorkflowError(unfinished);
     if (!input.fixText.trim()) throw new WorkflowError("The fixed ad text can't be empty.");
     if (contentHash(input.fixText) === contentHash(version.contentText)) {
       throw new WorkflowError("The fix is the same as the current ad. Change the text, or use another decision.");
+    }
+    const blocking = (await codeCheckFix(tx, asset, version.id, input.fixText)).filter((f) => f.severity === "high");
+    if (blocking.length > 0) {
+      throw new WorkflowError(`The fixed text still breaks a rule. ${blocking.map(describeFinding).join("; ")}.`);
     }
     const decision = await insertDecision(tx, {
       assetId: asset.id,

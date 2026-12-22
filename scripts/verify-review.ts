@@ -27,7 +27,7 @@ function actionId(name: string): string {
   return id;
 }
 
-type Result = { error?: string; nextHref?: string; approvalCode?: string };
+type Result = { error?: string; nextHref?: string; approvalCode?: string; warnings?: string[] };
 
 async function call(name: string, input: object, user = "u_priya"): Promise<Result> {
   const page = name === "approveFastTrackAction" ? "/queue" : `/review/${(input as { assetId: string }).assetId}`;
@@ -149,7 +149,10 @@ async function main() {
         .filter((f) => f.id === urgency)
         .map((f) => ({ id: f.id, quote: f.quote!, suggestedFix: f.suggestedFix ?? null })),
     ).text;
-    const offered = await call("approveWithFixAction", { ...at(card), fixText, note: "Verify fix" });
+    // Without a key the AI can't check the wording, so the reviewer has to acknowledge that.
+    const unread = await call("approveWithFixAction", { ...at(card), fixText, note: "Verify fix" });
+    assert.match(unread.warnings?.join(" ") ?? "", /AI did not check/, JSON.stringify(unread));
+    const offered = await call("approveWithFixAction", { ...at(card), fixText, note: "Verify fix", acknowledged: true });
     assert(offered.nextHref, JSON.stringify(offered));
     assert.match((await call("approveWithFixAction", { ...at(card), fixText })).error ?? "", /not waiting/);
     assert((await page(offered.nextHref)).text.includes("Approved with a fix:"));

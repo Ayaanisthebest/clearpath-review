@@ -41,6 +41,7 @@ import {
 } from "./ai-check";
 import { needsAi, sentToAi } from "./checkers";
 import { isCodeRule, runCodeRules } from "./code-rules";
+import { codeCheckFix, describeFinding, markCheckRunning } from "./fix-check";
 import { takeAiCheck } from "./limits";
 import { withoutInventedFacts } from "./facts";
 import { findQuote, quotesOverlap } from "./text";
@@ -432,6 +433,16 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
 
 /** Checks one version with the code rules and the AI. */
 export async function runCheck(versionId: string, options: CheckOptions = {}): Promise<CheckRun> {
+  await ensureDb();
+  const finished = await markCheckRunning(versionId);
+  try {
+    return await check(versionId, options);
+  } finally {
+    await finished();
+  }
+}
+
+async function check(versionId: string, options: CheckOptions): Promise<CheckRun> {
   const startedAt = Date.now();
   const data = await load(versionId);
   const { version, rules } = data;
@@ -524,4 +535,36 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     startedAt,
     detail: { codeOnly: true },
   });
+}
+
+/**
+ * What a reviewer should see before offering this wording: the code rules, and the AI if
+ * it can run. Nothing is saved. `blocking` findings stop the fix; `warnings` need a tick.
+ */
+export async function checkFixText(
+  versionId: string,
+  fixText: string,
+  options: CheckOptions = {},
+): Promise<{ blocking: string[]; warnings: string[] }> {
+  const data = await load(versionId);
+  const code = await codeCheckFix(db, data.asset, versionId, fixText);
+  const blocking = code.filter((f) => f.severity === "high").map(describeFinding);
+  const warnings = code.filter((f) => f.severity !== "high").map(describeFinding);
+  if (blocking.length > 0) return { blocking, warnings };
+
+  const fixed = { ...data.version, contentText: fixText, contentHash: contentHash(fixText), fileData: null, fileMime: null };
+  const ai = await askAi({ ...data, version: fixed }, options);
+  if (ai.status === "ai_unavailable") {
+    warnings.push(`The AI did not check this wording. ${ai.reason}`);
+  } else if (ai.status === "could_not_assess") {
+    warnings.push("The AI could not assess this wording.");
+  } else {
+    const supplied = data.rules.filter((rule) => sentToAi(rule.id));
+    for (const found of verifyFindings(ai.result.findings, supplied, fixText, code).findings) {
+      const ruleName = supplied.find((rule) => rule.id === found.ruleId)!.name;
+      warnings.push(`${describeFinding({ ...found, ruleName })}. ${found.reason}`);
+    }
+    if (ai.result.injection_suspected) warnings.push("The AI found text addressed to an automated reviewer.");
+  }
+  return { blocking, warnings };
 }
