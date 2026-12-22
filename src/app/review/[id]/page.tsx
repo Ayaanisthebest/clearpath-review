@@ -1,3 +1,4 @@
+import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
@@ -25,7 +26,7 @@ import {
 } from "@/lib/labels";
 import { getAssetDetail, getEventsForAsset, getNextInQueue, getPartnerTrackRecord } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
-import { expireApprovals } from "@/lib/workflow";
+import { expireApprovals, logReviewOpened } from "@/lib/workflow";
 
 export const metadata = { title: "Review" };
 // Running a check waits for the AI.
@@ -48,6 +49,10 @@ export default async function ReviewPage({
 
   const { asset, submitter, partner, offer, currentVersion, latestCheckRun, latestAi, decisions, approval } = detail;
   const reviewable = asset.state === "with_compliance" || asset.state === "needs_re_review";
+  // A prefetched link is not the reviewer opening the ad.
+  if (reviewable && !(await headers()).has("next-router-prefetch")) {
+    await logReviewOpened({ assetId: asset.id, versionId: currentVersion.id, actorId: user.id });
+  }
   const [record, choices, comparison, next, events] = await Promise.all([
     partner ? getPartnerTrackRecord(partner.id) : null,
     getRuleChoices(detail),

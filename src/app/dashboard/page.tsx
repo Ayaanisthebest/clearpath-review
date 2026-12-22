@@ -2,7 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RoleNotice } from "@/components/layout/role-notice";
-import { qualityLines } from "@/components/review/progress-strip";
+import { decideTime, qualityLines } from "@/components/review/progress-strip";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -97,6 +97,7 @@ export default async function DashboardPage() {
   const m = await getDashboardMetrics();
   const { throughput } = m;
   const quality = qualityLines(throughput.quality);
+  const time = decideTime(throughput.timeToDecide);
   const paceNote = (window: typeof throughput.last7) =>
     `Computed from demo data: ${plural(window.decisions, "decision")} ÷ (${plural(throughput.reviewers, "reviewer")} × ${window.workingDays} working days)`;
   return (
@@ -180,7 +181,7 @@ export default async function DashboardPage() {
 
       <section className="mt-6">
         <h2 className="mb-3 text-base font-semibold text-ink">Reviewer pace and quality</h2>
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <Stat
             label="Decisions per reviewer per day, last 7 days"
             value={oneDecimal(throughput.last7.perReviewerPerDay)}
@@ -191,7 +192,14 @@ export default async function DashboardPage() {
             value={oneDecimal(throughput.last30.perReviewerPerDay)}
             note={paceNote(throughput.last30)}
           />
-          <Card className="px-5 py-4 sm:col-span-2 lg:col-span-1">
+          <Stat
+            label="Median minutes from opening to decision"
+            value={
+              throughput.timeToDecide.medianMinutes === null ? <span className="text-xl">{time.value}</span> : time.value
+            }
+            note={`${time.note}. Computed from this workspace's data.`}
+          />
+          <Card className="px-5 py-4">
             <h3 className="text-sm font-medium text-muted">Quality, last {QUALITY_WINDOW_DAYS} days</h3>
             <p className="mt-2 text-ink">{quality.reopened}</p>
             <p className="mt-1 text-ink">{quality.dismissed}</p>

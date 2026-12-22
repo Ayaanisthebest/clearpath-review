@@ -12,8 +12,25 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const QUALITY_WINDOW_DAYS = 30;
 const IN_QUEUE: AssetState[] = ["with_compliance", "needs_re_review"];
 
-export type StatEvent = { assetId: string; actorId: string | null; type: EventType; detail: EventDetail; at: Date };
-export type StatDecision = { assetId: string; reviewerId: string; kind: DecisionKind; at: Date };
+export type StatEvent = {
+  assetId: string;
+  versionId?: string | null;
+  actorId: string | null;
+  type: EventType;
+  detail: EventDetail;
+  at: Date;
+};
+export type StatDecision = { assetId: string; versionId?: string; reviewerId: string; kind: DecisionKind; at: Date };
+
+/** Fewer timed decisions than this and no median is shown. */
+export const MIN_TIMED_DECISIONS = 3;
+
+export type TimeToDecide = {
+  /** Decisions in the window with a recorded opening to time them from. */
+  timed: number;
+  /** Null until there are at least MIN_TIMED_DECISIONS. */
+  medianMinutes: number | null;
+};
 
 export type Quality = {
   /** Approvals in the window. An offered fix counts once marketing accepts it. */
@@ -38,6 +55,7 @@ export type ReviewerProgress = {
   /** Of those, how many this reviewer has decided today. */
   clearedFromStart: number;
   quality: Quality;
+  timeToDecide: TimeToDecide;
 };
 
 export function startOfDay(now: Date): number {
@@ -103,6 +121,47 @@ export function getQuality(events: StatEvent[], reviewerIds: Set<string>, now: D
   };
 }
 
+export function median(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+/**
+ * Minutes from a reviewer first opening a version to deciding on it, over the last 30
+ * days. It is elapsed time, breaks included. A decision is left out if there is no opening
+ * for it, or the ad left the queue and came back after the opening (the same version
+ * reopened later), since that time was not spent deciding. `events` oldest first.
+ */
+export function timeToDecide(
+  events: StatEvent[],
+  decisions: StatDecision[],
+  reviewerIds: Set<string>,
+  now: Date,
+): TimeToDecide {
+  const opened = new Map<string, number>();
+  /** When each ad joined the queue, oldest first. */
+  const queued = new Map<string, number[]>();
+  for (const event of events) {
+    if (event.type === "review_opened") opened.set(`${event.versionId}:${event.actorId}`, event.at.getTime());
+    if (event.detail.to && IN_QUEUE.includes(event.detail.to)) {
+      queued.set(event.assetId, [...(queued.get(event.assetId) ?? []), event.at.getTime()]);
+    }
+  }
+  const since = now.getTime() - QUALITY_WINDOW_DAYS * DAY_MS;
+  const minutes: number[] = [];
+  for (const decision of decisions) {
+    const at = decision.at.getTime();
+    const start = opened.get(`${decision.versionId}:${decision.reviewerId}`);
+    if (at < since || !reviewerIds.has(decision.reviewerId) || start === undefined || start > at) continue;
+    const joined = (queued.get(decision.assetId) ?? []).filter((time) => time <= at).at(-1);
+    if (joined !== undefined && start < joined) continue;
+    minutes.push((at - start) / 60_000);
+  }
+  return { timed: minutes.length, medianMinutes: minutes.length < MIN_TIMED_DECISIONS ? null : median(minutes) };
+}
+
 export function computeProgress(
   reviewerId: string,
   events: StatEvent[],
@@ -126,6 +185,7 @@ export function computeProgress(
     waitingAtStart: waiting.length,
     clearedFromStart: waiting.filter((assetId) => mineToday.has(assetId)).length,
     quality: getQuality(events, new Set([reviewerId]), now),
+    timeToDecide: timeToDecide(events, decisions, new Set([reviewerId]), now),
   };
 }
 
@@ -135,6 +195,7 @@ export async function getStatRows(): Promise<{ events: StatEvent[]; decisions: S
     db
       .select({
         assetId: t.events.assetId,
+        versionId: t.events.versionId,
         actorId: t.events.actorId,
         type: t.events.type,
         detail: t.events.detail,
@@ -145,6 +206,7 @@ export async function getStatRows(): Promise<{ events: StatEvent[]; decisions: S
     db
       .select({
         assetId: t.decisions.assetId,
+        versionId: t.decisions.versionId,
         reviewerId: t.decisions.reviewerId,
         kind: t.decisions.kind,
         at: t.decisions.createdAt,

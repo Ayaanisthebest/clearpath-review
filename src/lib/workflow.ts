@@ -59,6 +59,27 @@ export async function logEvent(
   });
 }
 
+/**
+ * Records that a reviewer opened an ad to review it, once per reviewer per version: the
+ * event id is built from both, so a reload adds nothing. Used to time decisions.
+ */
+export async function logReviewOpened({ assetId, versionId, actorId }: Actor & { versionId: string }): Promise<void> {
+  await ensureDb();
+  await db
+    .insert(t.events)
+    .values({
+      id: `opened:${versionId}:${actorId}`,
+      assetId,
+      versionId,
+      actorId,
+      type: "review_opened",
+      summary: "Review opened",
+      detail: {},
+      createdAt: new Date(),
+    })
+    .onConflictDoNothing();
+}
+
 // Helpers
 
 async function transact<T>(run: (tx: Tx) => Promise<T>): Promise<T> {

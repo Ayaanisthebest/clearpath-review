@@ -108,6 +108,7 @@ export const EVENT_TYPES = [
   "offer_changed",
   "offer_rechecked",
   "details_changed",
+  "review_opened",
 ] as const;
 export type EventType = (typeof EVENT_TYPES)[number];
 

@@ -1,5 +1,11 @@
 import type { ReactNode } from "react";
-import { QUALITY_WINDOW_DAYS, type Quality, type ReviewerProgress } from "@/lib/reviewer-stats";
+import {
+  MIN_TIMED_DECISIONS,
+  QUALITY_WINDOW_DAYS,
+  type Quality,
+  type ReviewerProgress,
+  type TimeToDecide,
+} from "@/lib/reviewer-stats";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -18,6 +24,15 @@ export function qualityLines(quality: Quality): { reopened: string; dismissed: s
   };
 }
 
+/** "Not enough data yet" until there are enough real decisions to take a median of. */
+export function decideTime({ timed, medianMinutes }: TimeToDecide): { value: string; note: string } {
+  if (medianMinutes === null) {
+    return { value: "Not enough data yet", note: `${timed} of the ${MIN_TIMED_DECISIONS} timed decisions needed` };
+  }
+  const value = medianMinutes < 1 ? "Under 1" : medianMinutes.toFixed(medianMinutes < 10 ? 1 : 0);
+  return { value, note: `From ${plural(timed, "decision")} in the last ${QUALITY_WINDOW_DAYS} days` };
+}
+
 function Block({ title, className = "", children }: { title: string; className?: string; children: ReactNode }) {
   return (
     <div className={`min-w-0 border-line px-4 py-3 ${className}`}>
@@ -31,10 +46,11 @@ function Block({ title, className = "", children }: { title: string; className?:
 export function ProgressStrip({ progress }: { progress: ReviewerProgress }) {
   const { decisionsToday, decisionsThisWeek, clearedToday, waitingAtStart, clearedFromStart } = progress;
   const quality = qualityLines(progress.quality);
+  const time = decideTime(progress.timeToDecide);
   return (
     <section
       aria-label="Your progress"
-      className="grid grid-cols-2 rounded-lg border border-line bg-surface md:grid-cols-3"
+      className="grid grid-cols-2 rounded-lg border border-line bg-surface lg:grid-cols-4"
     >
       <Block title="Your decisions">
         <p className="mt-0.5 text-ink">
@@ -66,7 +82,15 @@ export function ProgressStrip({ progress }: { progress: ReviewerProgress }) {
           <p className="mt-1 text-sm text-muted">Nothing was waiting at the start of the day.</p>
         )}
       </Block>
-      <Block title={`Quality, last ${QUALITY_WINDOW_DAYS} days`} className="col-span-2 border-t md:col-span-1 md:border-l md:border-t-0">
+      <Block title="Median minutes from opening to decision" className="border-t lg:border-l lg:border-t-0">
+        <p className="mt-0.5 text-ink">
+          <span className={`font-semibold tabular-nums ${progress.timeToDecide.medianMinutes === null ? "text-sm" : "text-2xl"}`}>
+            {time.value}
+          </span>
+        </p>
+        <p className="mt-1 text-xs text-muted">{time.note}. Computed from this workspace&apos;s data.</p>
+      </Block>
+      <Block title={`Quality, last ${QUALITY_WINDOW_DAYS} days`} className="border-l border-t lg:border-t-0">
         <p className="mt-0.5 text-sm text-ink">{quality.reopened}</p>
         <p className="mt-1 text-sm text-ink">{quality.dismissed}</p>
         <p className="mt-1 text-xs text-muted">Reopenings after an offer change are left out. Days are UTC.</p>

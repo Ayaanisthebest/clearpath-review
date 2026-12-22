@@ -177,7 +177,8 @@ export async function getEventsForAsset(assetId: string): Promise<EventWithActor
     .select({ event: t.events, actorName: t.users.name })
     .from(t.events)
     .leftJoin(t.users, eq(t.events.actorId, t.users.id))
-    .where(eq(t.events.assetId, assetId))
+    // Opening a review is kept for timing only. It is not part of the ad's history.
+    .where(and(eq(t.events.assetId, assetId), ne(t.events.type, "review_opened")))
     .orderBy(desc(t.events.createdAt), desc(t.events.id));
   return rows.map((row) => ({ ...row.event, actorName: row.actorName }));
 }

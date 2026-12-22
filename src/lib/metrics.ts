@@ -2,7 +2,16 @@ import { asc } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
 import { getPartnerTrackRecords, getRulesWithUsage, type PartnerTrackRecord } from "@/lib/queries";
-import { getQuality, getStatRows, startOfDay, type Quality, type StatDecision } from "@/lib/reviewer-stats";
+import {
+  getQuality,
+  getStatRows,
+  median,
+  startOfDay,
+  timeToDecide,
+  type Quality,
+  type StatDecision,
+  type TimeToDecide,
+} from "@/lib/reviewer-stats";
 import type { AssetState } from "@/lib/types";
 
 /** Dashboard numbers (SPEC section 8), all computed from the tables and the audit events. */
@@ -51,6 +60,8 @@ export type Throughput = {
   daysToClear: number | null;
   /** Every reviewer together, so that pace is never shown alone. */
   quality: Quality;
+  /** Every reviewer together, last 30 days. */
+  timeToDecide: TimeToDecide;
 };
 
 export type PaceWindow = {
@@ -86,14 +97,8 @@ export function computeThroughput(
     last30,
     daysToClear: queueSize && last30.decisions ? Math.ceil((queueSize * last30.workingDays) / last30.decisions) : null,
     quality: getQuality(rows.events, new Set(rows.decisions.map((d) => d.reviewerId)), now),
+    timeToDecide: timeToDecide(rows.events, rows.decisions, new Set(rows.decisions.map((d) => d.reviewerId)), now),
   };
-}
-
-function median(values: number[]): number | null {
-  if (values.length === 0) return null;
-  const sorted = [...values].sort((a, b) => a - b);
-  const middle = Math.floor(sorted.length / 2);
-  return sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
 export async function getDashboardMetrics(now: Date = new Date()): Promise<DashboardMetrics> {

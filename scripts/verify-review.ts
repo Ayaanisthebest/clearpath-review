@@ -123,7 +123,7 @@ async function seedOfferChange() {
 /** The banner, quality and pace rules, without a server. */
 async function checkRules() {
   const { checkBanner } = await import("../src/components/review/check-banner");
-  const { computeProgress, findOfferChanges } = await import("../src/lib/reviewer-stats");
+  const { computeProgress, findOfferChanges, timeToDecide } = await import("../src/lib/reviewer-stats");
   const { paceWindow } = await import("../src/lib/metrics");
   const { getQueueLane } = await import("../src/lib/queries");
 
@@ -173,6 +173,25 @@ async function checkRules() {
   assert.equal(progress.quality.reopened, 1, "offer changes are not counted against quality");
   assert.deepEqual([progress.quality.findingsDismissed, progress.quality.findingsDecided], [1, 2]);
   assert.deepEqual([...findOfferChanges(events).keys()], ["offered"]);
+  // Time to decide: opening to decision, and nothing shown under three.
+  const minute = (n: number) => new Date(now.getTime() - 60 * 60_000 + n * 60_000);
+  const timed = ["a", "b", "c", "stale"].flatMap((assetId, i) => [
+    { assetId, versionId: `v_${assetId}`, actorId: "r", type: "review_opened", detail: {}, at: minute(0) },
+    // "stale" rejoins the queue after it was opened, so its opening times nothing.
+    ...(assetId === "stale"
+      ? [{ assetId, actorId: null, type: "reopened", detail: { to: "needs_re_review" }, at: minute(1) }]
+      : []),
+    { assetId, versionId: `v_${assetId}`, actorId: "r", type: "approved", detail: {}, at: minute(2 + i) },
+  ]) as Parameters<typeof timeToDecide>[0];
+  const made = ["a", "b", "c", "stale"].map((assetId, i) => ({
+    assetId,
+    versionId: `v_${assetId}`,
+    reviewerId: "r",
+    kind: "approve" as const,
+    at: minute(2 + i),
+  }));
+  assert.deepEqual(timeToDecide(timed, made, new Set(["r"]), now), { timed: 3, medianMinutes: 3 });
+  assert.deepEqual(timeToDecide(timed, made.slice(0, 2), new Set(["r"]), now), { timed: 2, medianMinutes: null });
   const week = paceWindow([decision("a", 23), decision("b", 1)], 7, 2, now);
   assert.deepEqual([week.decisions, week.workingDays, week.perReviewerPerDay], [1, 5, 0.1]);
 }
@@ -200,6 +219,9 @@ async function checkOfferGroup() {
     const after = await page("/queue?lane=re_reviews");
     assert(after.text.includes(`APR minimum 7.99% → 8.49%: ${size - 1} ad`));
     assert.match(after.text, /Your decisions 1 today/);
+    // Seeded history has no openings; this one decision is the only timed one.
+    assert(queue.text.includes("Not enough data yet 0 of the 3"));
+    assert(after.text.includes("Not enough data yet 1 of the 3"), "the opened and decided ad is timed");
     assert(after.text.includes("Quality, last 30 days"));
     assert(!/Error:/.test(server.output.text), server.output.text);
     console.log(`offer change group of ${size} ads`);
