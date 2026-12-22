@@ -37,7 +37,7 @@ The ads you see on first load have findings written by hand as demo history. No 
 | Check before submission | The round spent on basic, repeated corrections |
 | Approve with a fix | A resubmission: once marketing accepts the reviewer's wording, it is approved |
 | Change-only re-review | Re-reading the whole ad |
-| Risk-sorted lanes and fast-track | Urgent or risky ads waiting behind clean ones. Fast-track is still a human click |
+| Risk-sorted lanes and fast-track | Urgent or risky ads waiting behind clean ones. Fast-track needs a successful AI check and is still a human click |
 | Offer change reopens affected ads | Hunting for approved ads with stale figures. Waiting fixes are withdrawn too |
 | Decisions become house rules and guidance | Explaining the same judgement twice (the AI check reads guidance; code-checked rules show it on the finding) |
 
@@ -46,7 +46,7 @@ The ads you see on first load have findings written by hand as demo history. No 
 - **Closed rule list.** The model may only report the rules it is given. Citations and links are stored with each rule; the model does not write them.
 - **Quotes are verified in code.** A finding whose quoted words are not in the ad is dropped, as is one with an unknown rule. A finding about something *missing* has no quote to verify.
 - **Mechanical rules are not left to the model.** APR wording, trigger terms, required statements, offer figures and similar are deterministic code (`src/lib/check/code-rules.ts`).
-- **Wording rules are checked twice.** Approval, pre-approval, prequalification and FDIC claims go to the code patterns and to the model. A rule is listed as passed only when every checker it needs has run.
+- **Wording rules are checked twice.** Approval, pre-approval, prequalification and FDIC claims go to the code patterns and to the model. A rule is listed under "No match found" only when every checker it needs has run.
 - **Fixes may not invent facts.** A suggested fix with a figure, date or named source that is in neither the ad nor the linked offer is dropped. This is a heuristic.
 - **A reviewer's wording is checked before it is offered**, and nothing can be approved until a check has finished.
 - **No tools.** One request, structured output, validated again on return.
@@ -55,6 +55,7 @@ The ads you see on first load have findings written by hand as demo history. No 
 - **Failure is visible.** No key, rejected key, timeout, rate limit, safety block or "this is not an ad I can assess" gives a clear message, high risk and full human review.
 - **The provider can't change any of this.** Gemini or Claude only turns the instructions, the ad, an optional file and a schema into JSON (`src/lib/check/providers/`). The rule list, verification, timeout, retry, cache and limits are shared code both go through, and each check run records which provider and model answered.
 - **A clean result is not a pass.** It reads "No known-rule matches. A reviewer still decides."
+- **The wrong product is caught.** An ad whose words clearly advertise another product gets a high finding, with a one-click change. Each finding says whether it came from the exact check, the AI or a reviewer.
 
 ## What an approval covers
 
@@ -115,8 +116,18 @@ Known gaps:
 - Text in an image or PDF is read by the model. If it misses a line, the code rules never see it.
 - A finding whose quoted words are still in the new version is not marked fixed, even when words added around them fixed it. The reviewer confirms.
 - A text fix cannot be offered for an ad with a file, and a version created by accepting a fix has no stored check of its own.
-- No text-message rule, no check of the mortgage taxes-and-insurance statement or the NMLS Consumer Access address, and "NMLS #000000" is accepted.
-- The audience field is not described to the model as untrusted, and anyone can act as the reviewer, including writing guidance the model reads.
+- No check of the mortgage taxes-and-insurance statement or the NMLS Consumer Access address.
+- Anyone can act as the reviewer, including writing guidance the model reads. That text is sent as untrusted data and obvious instructions are refused, but the pattern list is not complete.
+- Citations are house policy labelled with the nearest federal source and have not had legal review.
+- No state-specific or SMS rules (no TCPA consent or STOP wording).
+- Affiliates have no intake by URL, and nothing monitors live pages.
+- No notifications, assignment, search or bulk actions, and no sign-in.
+- Throughput gain is not measured. The demo history and its baseline comparison are invented or from vendor surveys.
+- Code rules still miss spaced-out or hyphenated words, "F.D.I.C. insured", "when you apply you're approved instantly", and an email that says you cannot unsubscribe.
+- Code rules still flag "unlike lenders who advertise no credit check loans", and miss affiliate disclosures worded "receives compensation" or "pays us".
+- Paraphrased or non-English instructions to a reviewer get past the patterns; only the AI may catch them. Text hidden in a PDF can be flagged without showing where it is.
+- The wrong-product check is a word list. An ad with no tell-tale words, or one that mentions both products, is not caught.
+- Ads from affiliates or with a file can still be fast-tracked.
 - One visitor can use up the day's AI allowance (20 an hour against 400 a day).
 - Checks saved before these changes keep their findings until the ad is checked again. An existing database keeps the old wording of the intro-rate rule until **Reset demo data**.
 
@@ -174,11 +185,13 @@ The production path is tested against a local Postgres 16. It is deployed at htt
 
 ## Evaluation
 
-`eval/cases.json` has 59 short labelled ads: 24 written with the first version, and 35 taken from an adversarial review of it.
+**How accurate is it on ads it has not seen?** On their first run against the labelled set of the time (59 ads, 35 of them adversarial inputs written by an independent reviewer), the code rules found **55%** of the problems with **80%** precision. Those inputs were then used to fix the rules, so today's perfect score on them is a regression test, not a measure of accuracy on unseen ads. **AI findings are not scored.**
+
+`eval/cases.json` holds 61 short labelled ads.
 
 ```bash
 npm run eval                          # code rules only
-GEMINI_API_KEY=... npm run eval       # adds the AI check (59 API requests, about 12 minutes)
+GEMINI_API_KEY=... npm run eval       # adds the AI check (61 API requests, about 13 minutes)
 ANTHROPIC_API_KEY=... npm run eval    # the same with Claude
 ```
 
@@ -186,14 +199,12 @@ With Gemini the script sends 5 requests a minute (`GEMINI_EVAL_RPM` changes that
 
 Results are written to `eval/latest.json`.
 
-**Code rules only, on the 59 ads:**
+**Code rules only:**
 
-| Code | Found | Missed | Wrongly flagged | Recall | Precision | Ads exactly right |
-|---|---|---|---|---|---|---|
-| Before the review | 36 | 29 | 9 | 55% | 80% | 27 of 59 |
-| After the fixes | 65 | 0 | 0 | 100% | 100% | 59 of 59 |
+| Code | Ads | Found | Missed | Wrongly flagged | Recall | Precision | Ads exactly right |
+|---|---|---|---|---|---|---|---|
+| First run, before the review's fixes | 59 | 36 | 29 | 9 | 55% | 80% | 27 of 59 |
+| Now (regression set, used to write the fixes) | 61 | 67 | 0 | 0 | | | 61 of 61 |
 
-Read these numbers with care:
-
-- **The AI rules are not measured.** 26 expected AI findings are left out of the scores.
-- The new cases were used to make the fixes, so 100% shows only that those inputs are handled. It says little about new ads. A fair next step is a set of real ads labelled by a compliance reviewer and held back from development.
+- The 26 expected AI findings are left out of both rows.
+- A fair next step is a set of real ads labelled by a compliance reviewer and held back from development.
