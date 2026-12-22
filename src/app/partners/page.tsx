@@ -62,11 +62,13 @@ export default async function PartnersPage() {
                   {topRules.length ? (
                     <ul className="mt-1.5 space-y-1.5">
                       {topRules.map((rule) => (
-                        <li key={rule.id} className="flex flex-wrap items-center gap-2">
+                        <li key={rule.id} className="flex items-start gap-2">
                           <SeverityBadge severity={rule.severity} />
-                          <span>{rule.name}</span>
-                          <span className="tabular-nums text-muted">
-                            {rule.times} {rule.times === 1 ? "time" : "times"}
+                          <span className="min-w-0">
+                            {rule.name}{" "}
+                            <span className="whitespace-nowrap tabular-nums text-muted">
+                              · {rule.times} {rule.times === 1 ? "time" : "times"}
+                            </span>
                           </span>
                         </li>
                       ))}
