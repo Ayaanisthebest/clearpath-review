@@ -1,4 +1,5 @@
 import { diffWords } from "diff";
+import { offeredFix } from "@/lib/check/text";
 import { asc, eq } from "drizzle-orm";
 import { db } from "@/db";
 import * as t from "@/db/schema";
@@ -31,7 +32,7 @@ export function toView(finding: FindingWithRule, history: string | null = null):
     quote: finding.quote,
     missingElement: finding.missingElement,
     reason: finding.reason,
-    suggestedFix: finding.suggestedFix,
+    suggestedFix: offeredFix(finding),
     dismissReason: finding.dismissReason,
     history,
     checkKind: rule.checkKind,

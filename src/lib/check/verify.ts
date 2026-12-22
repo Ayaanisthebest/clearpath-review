@@ -3,8 +3,11 @@ import { DISGUISE_REASON } from "./code-rules";
 import { findQuote, quotesOverlap } from "./text";
 import type { AiFinding, CandidateFinding, Severity } from "../types";
 
+/** A finding not yet saved. `missingFact` is used to word a withheld fix, and never stored. */
+export type Candidate = CandidateFinding & { missingFact?: string | null };
+
 export type Verified = {
-  findings: CandidateFinding[];
+  findings: Candidate[];
   droppedUnknownRule: number;
   droppedQuote: number;
   droppedDuplicate: number;
@@ -48,7 +51,7 @@ export function verifyFindings(
       // Keep the ad's own characters, so highlighting and Apply fix match exactly.
       quote = content.slice(range[0], range[1]);
     }
-    const finding: CandidateFinding = {
+    const finding: Candidate = {
       ruleId: rule.id,
       origin: "ai",
       severity: rule.severity,
@@ -56,6 +59,7 @@ export function verifyFindings(
       missingElement: item.missing_element?.trim() || null,
       reason: item.reason.trim(),
       suggestedFix: item.suggested_fix?.trim() || null,
+      missingFact: item.missing_fact?.trim() || null,
     };
     if ([...codeFindings, ...out.findings].some((other) => sameProblem(finding, other, content))) {
       out.droppedDuplicate++;

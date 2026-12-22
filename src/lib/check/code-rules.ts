@@ -123,7 +123,7 @@ function rateQuote(rate: Rate): string {
 
 const pct = (n: number) => `${n}%`;
 
-function aprRange(terms: OfferTerms | null): string | null {
+export function aprRange(terms: OfferTerms | null): string | null {
   if (terms?.apr_min !== undefined && terms.apr_max !== undefined) {
     return `${pct(terms.apr_min)} to ${pct(terms.apr_max)} APR`;
   }

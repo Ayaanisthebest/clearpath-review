@@ -6,6 +6,7 @@ import * as t from "@/db/schema";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import type { Asset, CandidateFinding } from "@/lib/types";
 import { runCodeRules } from "./code-rules";
+import { tidyFindings } from "./tidy";
 import { wordsKey } from "./text";
 
 /** Longer than any check can take, so a crashed one does not block the ad for good. */
@@ -46,13 +47,16 @@ export async function codeCheckFix(
   const [offers, rules, earlier] = await Promise.all([
     asset.offerId ? executor.select().from(t.offers).where(eq(t.offers.id, asset.offerId)) : [],
     executor.select().from(t.rules),
-    executor.select().from(t.findings).where(and(eq(t.findings.versionId, versionId), eq(t.findings.status, "dismissed"))),
+    executor.select().from(t.findings).where(eq(t.findings.versionId, versionId)),
   ]);
   const applicable = rules.filter((rule) => ruleApplies(rule, asset));
-  return runCodeRules({ text, product: asset.product, offer: offers[0]?.terms ?? null }, applicable)
+  const at = { content: text, product: asset.product, offer: offers[0]?.terms ?? null };
+  const dismissed = earlier.filter((f) => f.status === "dismissed");
+  // Tidied as a check would, so that quotes compare with the saved ones.
+  return tidyFindings(runCodeRules({ text, product: at.product, offer: at.offer }, applicable), at, earlier)
     .filter(
       (found) =>
-        !earlier.some(
+        !dismissed.some(
           (old) =>
             old.ruleId === found.ruleId &&
             wordsKey(old.quote) === wordsKey(found.quote) &&

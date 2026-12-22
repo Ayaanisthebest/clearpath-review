@@ -60,6 +60,7 @@ async function main() {
     missing_element: null,
     reason: "Test reason.",
     suggested_fix: "Replacement wording",
+    missing_fact: null,
   });
 
   const create = async (text: string, product: Product = "personal_loan", extra: Record<string, unknown> = {}) =>

@@ -44,8 +44,10 @@ import { DISGUISE_REASON, isCodeRule, runCodeRules } from "./code-rules";
 import { codeCheckFix, describeFinding, markCheckRunning } from "./fix-check";
 import { takeAiCheck } from "./limits";
 import { withoutInventedFacts } from "./facts";
+import { withOfferFix } from "./offer-fix";
+import { tidyFindings } from "./tidy";
 import { findQuote, identicalFinding, NOT_REDETECTED, quotesOverlap, stillContains, wordsKey } from "./text";
-import { INJECTION_RULE_ID, injectionFinding, verifyFindings } from "./verify";
+import { INJECTION_RULE_ID, injectionFinding, verifyFindings, type Candidate } from "./verify";
 
 export type CheckOptions = {
   /** Replaces the provider with Claude on a fake client, for tests. Null means "no API key". */
@@ -104,7 +106,13 @@ function codeText(text: string, extracted: string): string {
 
 function codeFindings(data: Loaded, text: string): CandidateFinding[] {
   const offer = data.offer?.terms ?? null;
-  return runCodeRules({ text, product: data.asset.product, offer }, data.rules).map((f) => withoutInventedFacts(f, text, offer));
+  return runCodeRules({ text, product: data.asset.product, offer }, data.rules);
+}
+
+/** Merges and trims what the checkers found, then withholds any fix that can't be offered. */
+function finish(data: Loaded, found: Candidate[], text: string): CandidateFinding[] {
+  const offer = data.offer?.terms ?? null;
+  return tidyFindings(found, { content: text, product: data.asset.product, offer }).map((f) => withoutInventedFacts(f, text, offer));
 }
 
 function cacheKey(data: Loaded, input: AiInput, provider: AiProvider): string {
@@ -167,8 +175,6 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
         name: rule.name,
         requirement: rule.requirement,
         bad_example: rule.badExample,
-        // Figures in examples were being copied into fixes, so they are blanked.
-        good_example: rule.goodExample.replace(/\$?\d[\d,.]*%?/g, "[figure]"),
         guidance: guidance.filter((g) => g.ruleId === rule.id).map((g) => g.text),
       })),
     text: version.contentText,
@@ -465,7 +471,7 @@ async function check(versionId: string, options: CheckOptions): Promise<CheckRun
   const content = fillText ?? version.contentText;
   const readable = codeText(content, extracted);
   const code = codeFindings(data, readable);
-  const candidates = [...code];
+  let candidates: Candidate[] = [...code];
   const allIds = rules.map((rule) => rule.id);
   // With no readable text the code checks did not look at anything.
   const codeRan = new Set(readable.trim() ? allIds.filter(isCodeRule) : []);
@@ -477,7 +483,7 @@ async function check(versionId: string, options: CheckOptions): Promise<CheckRun
   if (ai.status !== "ai_unavailable") {
     const supplied = rules.filter((rule) => sentToAi(rule.id));
     const verified = verifyFindings(ai.result.findings, supplied, readable, code);
-    candidates.push(...verified.findings.map((f) => withoutInventedFacts(f, readable, data.offer?.terms ?? null)));
+    candidates.push(...verified.findings.map((f) => withOfferFix(f, readable, data.offer?.terms ?? null)));
     if (ai.result.injection_suspected) {
       injected = true;
       const extra = injectionFinding(ai.result.injection_quote, readable, code);
@@ -493,6 +499,8 @@ async function check(versionId: string, options: CheckOptions): Promise<CheckRun
       ...(ai.status === "ok" ? { cacheKey: ai.key, aiResult: ai.result } : {}),
     };
   }
+
+  candidates = finish(data, candidates, readable);
 
   return save(data, {
     status: ai.status,
@@ -529,6 +537,7 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     .limit(1);
 
   const code = codeFindings(data, data.version.contentText);
+  const candidates = finish(data, code, data.version.contentText);
   const allIds = data.rules.map((rule) => rule.id);
   const codeRan = new Set(data.version.contentText.trim() ? allIds.filter(isCodeRule) : []);
   // The AI's part of an earlier run on this version still holds: the text is the same.
@@ -539,7 +548,7 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     status: last?.status ?? "ai_unavailable",
     statusReason: last ? last.statusReason : "Only the exact checks have run on this version.",
     model: null, // never a source for the cache
-    candidates: code,
+    candidates,
     codeRan,
     aiRan: new Set(),
     checkedIds: allIds.filter((id) => (!isCodeRule(id) || codeRan.has(id)) && (!needsAi(id) || earlierAi.has(id))),

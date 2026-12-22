@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { offeredFix } from "@/lib/check/text";
 import { AdWorkspace } from "@/components/ad/ad-workspace";
 import { ApprovalCard } from "@/components/ad/approval-card";
 import { EditDetails } from "@/components/ad/edit-details";
@@ -57,7 +58,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
       quote: f.quote,
       missingElement: f.missingElement,
       reason: f.reason,
-      suggestedFix: f.suggestedFix,
+      suggestedFix: offeredFix(f),
       dismissReason: f.dismissReason,
       leftForReviewer: left.has(f.id),
       guidance: f.guidance,

@@ -202,7 +202,7 @@ export function applyFix(text: string, quote: string, fix: string): string | nul
     while (/[.!?,;:]/.test(text[end] ?? "")) end++;
     while (text[end] === " ") end++;
     while (start > 0 && text[start - 1] === " " && (end >= text.length || text[end] === "\n")) start--;
-  } else if (/[.!?]$/.test(replacement) && /[.!?]/.test(text[end] ?? "")) {
+  } else if (/[.!?]$/.test(replacement) && /[.!?,;:]/.test(text[end] ?? "")) {
     replacement = replacement.slice(0, -1);
   }
   return text.slice(0, start) + replacement + text.slice(end);
@@ -218,3 +218,12 @@ export function identicalFinding(
   if (wordsKey(a.quote) !== wordsKey(b.quote)) return false;
   return a.quote !== "" || (a.missingElement ?? "") === (b.missingElement ?? "");
 }
+
+/** A blank left to be filled in: "[figure]", "{date}", "<amount>", "XX%", "$X", "___", "TBD". */
+const PLACEHOLDER = /\[[^\]\n]*\]|\{[^}\n]*\}|<\s*[A-Za-z_…][^<>\n]{0,60}>|_{2,}|\$\s?X+\b|\bX(?:\.X+)?\s?%|\b[Xx]{2,}\b|\b(?:TBD|TBA)\b/;
+
+export const hasPlaceholder = (text: string | null) => text !== null && PLACEHOLDER.test(text);
+
+/** The fix to show. Findings saved before the check refused blanks may still hold one. */
+export const offeredFix = (finding: { origin: string; suggestedFix: string | null }) =>
+  finding.origin !== "reviewer" && hasPlaceholder(finding.suggestedFix) ? null : finding.suggestedFix;

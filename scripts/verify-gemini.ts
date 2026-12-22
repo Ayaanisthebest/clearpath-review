@@ -39,6 +39,7 @@ const finding = (rule_id: string, quote: string) => ({
   missing_element: null,
   reason: "Test reason.",
   suggested_fix: "Replacement wording",
+  missing_fact: null,
   rule_id,
 });
 const failure = (status: number, code: string, message: string, headers?: Record<string, string>): Reply => ({
@@ -58,6 +59,7 @@ async function main() {
   const t = await import("../src/db/schema");
   const { eq } = await import("drizzle-orm");
   const { runCheck } = await import("../src/lib/check/run-check");
+  const { applyFix, hasPlaceholder } = await import("../src/lib/check/text");
   const { providerConfig } = await import("../src/lib/check/ai-check");
   const { GEMINI_REASONS } = await import("../src/lib/check/providers/gemini");
   await ensureDb();
@@ -173,6 +175,72 @@ async function main() {
     assert.equal(run.statusReason, "This is a recipe.");
   }
   ok("assessable: false gives could_not_assess");
+
+  // Blanks, invented values and overlapping quotes, as seen with the real model
+  {
+    const LIVE =
+      "Everybody gets a yes at ClearPath. Your approval is a sure thing, so borrow at the lowest rates around before this offer disappears. No fees, period.";
+    const bad = (rule_id: string, quote: string, suggested_fix: string | null, missing_fact: string | null = null) => ({
+      ...finding(rule_id, quote),
+      suggested_fix,
+      missing_fact,
+    });
+    const reply = () =>
+      mock.reply({
+        kind: "result",
+        result: answer({
+          findings: [
+            bad("UDAAP-NO-FEES", "No fees", "Origination fee of [figure]-[figure] is deducted from your loan proceeds."),
+            bad("UDAAP-MISLEADING-SAVINGS", "the lowest rates around", "Rates from [figure] APR. Your savings depend on your term."),
+            bad("UDAAP-URGENCY", "before this offer disappears", "before this offer ends in March", "the March end date"),
+          ],
+        }),
+      });
+    const check = async (offerId: string | null, text = LIVE) => {
+      reply();
+      const { version } = await create(text, { offerId });
+      const run = await runCheck(version.id, { ip: "a" });
+      assert.equal(run.status, "ok", run.statusReason ?? "");
+      const found = await q.getFindingsForVersion(version.id);
+      return { found, of: (id: string) => found.filter((f) => f.ruleId === id) };
+    };
+
+    const plain = await check(null);
+    const request = JSON.stringify(mock.seen[0].body);
+    assert(!request.includes("[figure]") && !request.includes("good_example"), "no blanked examples are sent");
+    for (const f of plain.found) assert(!hasPlaceholder(f.suggestedFix), `${f.ruleId}: ${f.suggestedFix}`);
+    for (const id of ["UDAAP-NO-FEES", "UDAAP-MISLEADING-SAVINGS", "UDAAP-URGENCY"]) {
+      assert.equal(plain.of(id)[0].suggestedFix, null, id);
+      assert.match(plain.of(id)[0].reason, /Needs a fact only you have: /, id);
+      assert.doesNotMatch(plain.of(id)[0].reason, /March|\[/, id);
+    }
+    assert.match(plain.of("UDAAP-URGENCY")[0].reason, /the real end date of this offer\.$/);
+    ok("a fix with a blank or an invented date is withheld, and the note names what is missing");
+
+    const guaranteed = plain.of("UDAAP-GUARANTEED");
+    assert.equal(guaranteed.length, 1, "adjacent claims are one finding");
+    assert.equal(guaranteed[0].quote, "Everybody gets a yes at ClearPath. Your approval is a sure thing");
+    const applied = applyFix(LIVE, guaranteed[0].quote, guaranteed[0].suggestedFix!)!;
+    assert(applied.includes("history and income, so borrow"), applied);
+    ok("overlapping and adjacent quotes: trimmed to the claim and merged");
+
+    const offer = (await db.select().from(t.offers)).find((o) => o.product === "personal_loan")!;
+    const { apr_min, apr_max, origination_fee_min, origination_fee_max } = offer.terms;
+    const linked = await check(offer.id, `${LIVE} `.trim());
+    const fee = linked.of("UDAAP-NO-FEES")[0];
+    assert.equal(fee.quote, "No fees, period.");
+    assert.equal(fee.suggestedFix, `An origination fee of ${origination_fee_min}% to ${origination_fee_max}% applies.`);
+    assert.equal(linked.of("UDAAP-MISLEADING-SAVINGS")[0].suggestedFix, `rates of ${apr_min}% to ${apr_max}% APR`);
+    ok("with a linked offer, fee and rate fixes are built from its terms");
+
+    for (const blank of ["[date]", "[x]", "{amount}", "<rate>", "XX% APR", "$X off", "ends ____", "TBD"]) {
+      assert(hasPlaceholder(blank), blank);
+    }
+    for (const copy of ["Rates from 7.99% APR.", "Under $5,000 < 36 months", "See if you prequalify."]) {
+      assert(!hasPlaceholder(copy), copy);
+    }
+    ok("placeholder forms are recognised");
+  }
 
   // Failures: each ends as ai_unavailable with the code findings kept.
   const fails = async (name: string, replies: Reply[], reason: string, requests: number, limits = {}) => {

@@ -154,6 +154,8 @@ export type AiFinding = {
   missing_element: string | null;
   reason: string;
   suggested_fix: string | null;
+  /** What a fix would need that the model was not given. */
+  missing_fact: string | null;
 };
 
 /** The model's structured output. */
