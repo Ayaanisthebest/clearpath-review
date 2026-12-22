@@ -1,0 +1,154 @@
+# ClearPath Review
+
+A marketing compliance review tool for ClearPath Financial, a **fictional** consumer lender (personal loans, credit cards, mortgage prequalification) that markets directly and through affiliates.
+
+**Thesis: review cycles are mostly waiting between rounds, so the product removes rounds.**
+
+> Rules are illustrative, not legal advice. All companies, people and data are made up.
+
+> **The live AI call has not yet been run against the real Claude API.** It was built from the API docs and tested with a stand-in model. Without `ANTHROPIC_API_KEY` the code rules run and the screen says the AI check did not.
+
+## Two-minute tour
+
+No sign-in. Switch roles with **Viewing as** in the top bar. **Reset demo data** puts everything back (for everyone using that copy).
+
+**As a marketer (Maya Chen)**
+
+1. **Paste your own ad** on *Check an ad* and press **Check my ad**. Product, channel and launch date are preselected; everything else is optional. Sample ads are there too.
+2. Read the findings: quoted words, reason, rule, citation and, where possible, **Apply fix**.
+3. **Submit to Compliance.**
+
+**As the reviewer (Priya Shah)**
+
+4. **Review queue**: four lanes, sorted by risk and launch date. Press **Start reviewing**.
+5. Agree or dismiss each finding (`a`, `d`, `j`, `k`), or select words and add your own. Then **Approve**, **Approve with this fix** or **Request changes**.
+6. Open a **Re-reviews** item: only what changed is shown.
+7. **Offers**: raise the personal loan's minimum APR and the three approved ads that use it come back.
+8. **Rulebook** and **Throughput**.
+
+The ads you see on first load have findings written by hand as demo history. No model produced them. Ads you submit go through the real pipeline.
+
+## How it raises throughput
+
+| Mechanism | What it removes |
+|---|---|
+| Check before submission | The round spent on basic, repeated corrections |
+| Approve with a fix | A resubmission: once marketing accepts the reviewer's wording, it is approved |
+| Change-only re-review | Re-reading the whole ad |
+| Risk-sorted lanes and fast-track | Urgent or risky ads waiting behind clean ones. Fast-track is still a human click |
+| Offer change reopens affected ads | Hunting for approved ads with stale figures. Waiting fixes are withdrawn too |
+| Decisions become house rules and guidance | Explaining the same judgement twice (AI-checked rules only, see below) |
+
+## How the AI is kept honest
+
+- **Closed rule list.** The model may only report the rules it is given. Citations and links are stored with each rule; the model does not write them.
+- **Quotes are verified in code.** A finding whose quoted words are not in the ad is dropped, as is one with an unknown rule. A finding about something *missing* has no quote to verify.
+- **Mechanical rules are not left to the model.** APR wording, trigger terms, required statements, offer figures and similar are deterministic code (`src/lib/check/code-rules.ts`).
+- **No tools.** One request, structured output, validated again on return.
+- **The ad is untrusted input.** Instructions aimed at a reviewer or an AI are reported as a high-severity finding.
+- **The AI never approves.** Only a reviewer's action, or marketing accepting a reviewer's wording, produces an approval.
+- **Failure is visible.** No key, timeout, rate limit or "this is not an ad I can assess" gives a clear message, high risk and full human review.
+- **A clean result is not a pass.** It reads "No known-rule matches. A reviewer still decides."
+
+## What an approval covers
+
+One exact version, for one product, channel, audience and placement. It records the reviewer, time, approval code and a 12-month expiry date.
+
+Editing an approved ad's text or file reopens review, and so does a change to its linked offer. The workflow also reopens it if product, channel, audience or placement change, though no screen edits those yet.
+
+## Assumptions
+
+These are assumptions for design, not facts about any real company.
+
+- A compliance team of about four reviewers.
+- About 300 submissions a month, roughly 40% from affiliates.
+- A 48-hour turnaround target.
+- Today: 4–6 review rounds and 6–10 working days per ad. This comes from **vendor surveys**, not from measuring ClearPath.
+
+The dashboard shows that baseline beside numbers computed from the demo data. The demo history is invented, so the comparison shows what would be measured, not a proven improvement.
+
+## Data model
+
+| Table | Holds |
+|---|---|
+| `assets` | One ad: its use, state, risk, current and approved version |
+| `asset_versions` | Immutable numbered versions, each with a content hash (text read from an image is filled in by the check) |
+| `check_runs`, `findings` | What was checked, what was flagged, and what happened to each finding |
+| `decisions` | Approve, approve with fix, request changes |
+| `events` | Append-only audit trail, including the approval record; dashboard times come from it |
+| `rules`, `rule_guidance` | The rulebook and the team's notes on reading it |
+| `offers` | Current terms, versioned |
+| `users`, `partners`, `usage_counters` | People, affiliates, rate limits |
+
+States: `draft` → `with_compliance` → `approved`, `fix_offered` or `changes_requested`, plus `needs_re_review`. All changes of state go through `src/lib/workflow.ts`.
+
+Stack: Next.js (App Router), TypeScript, Tailwind, Drizzle, Postgres (embedded PGlite locally), Anthropic SDK.
+
+## Left out, and next
+
+Left out on purpose:
+
+- Real sign-in and permissions. Anyone can switch to any role.
+- Monitoring of live affiliate pages.
+- Notifications, and integrations with the tools marketers use.
+- Retrieval: every applicable rule is sent to the model, which works until the rulebook reaches hundreds of rules.
+- Auto-approval of exact matches under a written policy.
+- Video and audio.
+
+Known gaps:
+
+- Guidance and new house rules only affect the **AI** check. "Remember this" on a code-checked rule saves a note that changes nothing.
+- An offer change does not re-check ads that are already in the queue or waiting for changes.
+- The approval expiry date is shown but nothing acts on it.
+- Images and PDFs are read by the AI. Without it, only typed text is checked.
+
+## Run it locally
+
+Needs Node 20.9 or later. No database to install.
+
+```bash
+npm install
+cp .env.example .env.local   # optional: add ANTHROPIC_API_KEY
+npm run dev                  # http://localhost:3000
+```
+
+The embedded database is created and seeded in `./.pglite` on the first request.
+
+Checks: `npm run lint`, `npm run typecheck`, `npm run build`, `npm run verify:foundation`, `npm run verify:check`, `npm run verify:admin`, and `NEXT_DIST_DIR=.next-review npm run build && npm run verify:review`.
+
+## Deploy
+
+Built for Vercel with any Postgres (for example Neon). **A deployment against a hosted database has not been verified.**
+
+| Variable | |
+|---|---|
+| `DATABASE_URL` | Required when deployed. Migrations and seed data are applied on first use |
+| `ANTHROPIC_API_KEY` | Needed for the AI check |
+| `REVIEW_MODEL` | Default `claude-sonnet-5-6` |
+| `AI_CHECKS_PER_IP_PER_HOUR`, `AI_CHECKS_PER_DAY` | Default 20 and 400 |
+
+## Evaluation
+
+`eval/cases.json` has 24 short labelled ads, 8 per product, a few of them clean or affiliate-sourced.
+
+```bash
+npm run eval                          # code rules only
+ANTHROPIC_API_KEY=... npm run eval    # adds the AI check (24 API requests)
+```
+
+Results are written to `eval/latest.json`.
+
+**Code rules only:**
+
+| Run | Found | Missed | Wrongly flagged | Recall | Precision |
+|---|---|---|---|---|---|
+| First run | 32 | 1 | 1 | 97% | 97% |
+| After fixing two bugs it found | 33 | 0 | 0 | 100% | 100% |
+
+The bugs: "can guarantee you approval" was missed, and a savings figure was read as a loan payment. The cases were not changed.
+
+Read these numbers with care:
+
+- **The AI rules are not measured yet.** 23 expected AI findings are left out of the scores.
+- The same author wrote the rules, the code and the ads, so this is not an independent test.
+- 100% after fixing what the set exposed says little about new ads. A fair next step is a set of real ads labelled by a compliance reviewer and held back from development.
