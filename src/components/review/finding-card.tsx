@@ -7,7 +7,7 @@ import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/cn";
-import { FINDING_STATUS_LABELS } from "@/lib/labels";
+import { FINDING_ORIGIN_LABELS, FINDING_STATUS_LABELS } from "@/lib/labels";
 import { DISMISS_REASONS, type FindingView } from "./types";
 
 const STATUS_TONE = { open: "accent", agreed: "high", dismissed: "neutral", fixed_by_submitter: "positive" } as const;
@@ -56,7 +56,7 @@ export function FindingCard({
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={finding.severity} />
         {finding.ruleType === "house" ? <Badge tone="accent">House rule</Badge> : null}
-        {finding.origin === "reviewer" ? <Badge>Added by reviewer</Badge> : null}
+        <Badge>{FINDING_ORIGIN_LABELS[finding.origin]}</Badge>
         {onSelect ? <Badge tone={STATUS_TONE[finding.status]}>{FINDING_STATUS_LABELS[finding.status]}</Badge> : null}
       </div>
       <h3 className="mt-2 text-base font-semibold text-ink">{finding.ruleName}</h3>

@@ -10,6 +10,7 @@ import type {
   Role,
   RuleType,
   Severity,
+  FindingOrigin,
 } from "@/lib/types";
 
 /** Safe to import from client components. */
@@ -209,6 +210,13 @@ export function formatDuration(ms: number): string {
   const days = Math.floor(hours / 24);
   return `${days} ${days === 1 ? "day" : "days"}`;
 }
+
+/** Which checker a finding came from. */
+export const FINDING_ORIGIN_LABELS: Record<FindingOrigin, string> = {
+  code: "Exact check",
+  ai: "AI check",
+  reviewer: "Added by reviewer",
+};
 
 /** Whole days from today until a launch date. Negative when it has passed. */
 export function daysUntil(launchDate: string, now: Date = new Date()): number {

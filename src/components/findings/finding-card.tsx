@@ -3,6 +3,7 @@
 import { Badge, SeverityBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/cn";
+import { FINDING_ORIGIN_LABELS } from "@/lib/labels";
 import type { FindingCardData } from "./types";
 
 export function FindingCard({
@@ -34,7 +35,7 @@ export function FindingCard({
       <div className="flex flex-wrap items-center gap-2">
         <SeverityBadge severity={finding.severity} />
         {finding.ruleType === "house" ? <Badge tone="accent">House rule</Badge> : null}
-        {finding.origin === "reviewer" ? <Badge tone="accent">Added by the reviewer</Badge> : null}
+        <Badge tone={finding.origin === "reviewer" ? "accent" : "neutral"}>{FINDING_ORIGIN_LABELS[finding.origin]}</Badge>
         {finding.status === "agreed" ? <Badge tone="high">Reviewer agreed</Badge> : null}
         {finding.status === "dismissed" ? <Badge>Dismissed by the reviewer</Badge> : null}
       </div>
