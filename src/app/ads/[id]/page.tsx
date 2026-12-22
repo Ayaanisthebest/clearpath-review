@@ -1,48 +1,127 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
+import { AdWorkspace } from "@/components/ad/ad-workspace";
+import { ApprovalCard } from "@/components/ad/approval-card";
+import { History } from "@/components/ad/history";
+import type { FindingCardData } from "@/components/findings/types";
 import { PageHeader } from "@/components/layout/page-header";
 import { RoleNotice } from "@/components/layout/role-notice";
-import { StatusBanner } from "@/components/layout/status-banner";
-import { SeverityBadge } from "@/components/ui/badge";
-import { Card, CardBody } from "@/components/ui/card";
-import { ensureDb } from "@/db";
+import { Tabs } from "@/components/ui/tabs";
+import { db, ensureDb } from "@/db";
+import * as t from "@/db/schema";
 import { canAccessAsset } from "@/lib/access";
-import { CHANNEL_LABELS, formatDateTime, PRODUCT_LABELS } from "@/lib/labels";
-import { getAssetDetail, getEventsForAsset } from "@/lib/queries";
+import { CHANNEL_LABELS, formatLaunch, PRODUCT_LABELS } from "@/lib/labels";
+import { getAssetDetail, getEventsForAsset, getVersionsForAsset } from "@/lib/queries";
+import { ruleApplies } from "@/lib/rules/select-rules";
 import { getCurrentUser } from "@/lib/session";
 
 export const metadata = { title: "Ad" };
+// Re-check waits for the AI.
+export const maxDuration = 120;
 
 export default async function AdPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   await ensureDb();
-  const [user, detail] = await Promise.all([getCurrentUser(), getAssetDetail(id)]);
+  const user = await getCurrentUser();
+  if (user.role === "reviewer") redirect(`/review/${id}`);
+  const detail = await getAssetDetail(id);
   if (!detail) notFound();
-  const { asset, currentVersion, findings, submitter } = detail;
-  if (user.role === "reviewer" || !canAccessAsset(user, asset)) {
-    return <RoleNotice needs="submitter" userId={submitter.id} redirectTo={`/ads/${id}`} />;
+  const { asset, currentVersion, latestCheckRun, decisions, approval } = detail;
+  if (!canAccessAsset(user, asset)) {
+    return <RoleNotice needs="submitter" userId={asset.submitterId} redirectTo={`/ads/${id}`} />;
   }
-  const events = await getEventsForAsset(id);
+  const [events, versions, rules] = await Promise.all([
+    getEventsForAsset(id),
+    getVersionsForAsset(id),
+    db.select().from(t.rules),
+  ]);
+
+  const left = new Set(events.filter((e) => e.type === "finding_left").map((e) => e.detail.findingId));
+  const findings: FindingCardData[] = detail.findings
+    .filter((f) => f.status !== "fixed_by_submitter")
+    .map((f) => ({
+      id: f.id,
+      ruleName: f.rule.name,
+      ruleType: f.rule.type,
+      citation: f.rule.sourceCitation,
+      sourceUrl: f.rule.sourceUrl,
+      statusNote: f.rule.statusNote,
+      severity: f.severity,
+      status: f.status,
+      origin: f.origin,
+      quote: f.quote,
+      missingElement: f.missingElement,
+      reason: f.reason,
+      suggestedFix: f.suggestedFix,
+      dismissReason: f.dismissReason,
+      leftForReviewer: left.has(f.id),
+    }));
+  const passedIds = new Set(latestCheckRun?.passedRuleIds);
+  const passed = rules
+    .filter((rule) => passedIds.has(rule.id))
+    .map((rule) => ({ id: rule.id, name: rule.name, citation: rule.sourceCitation }));
+  const fixedCount = events
+    .filter((e) => e.type === "finding_fixed" && e.versionId === currentVersion.id)
+    .reduce((sum, e) => sum + ((e.detail.findingIds as string[] | undefined)?.length ?? 0), 0);
+
+  const offered = asset.state === "fix_offered" ? decisions.find((d) => d.fixStatus === "offered") : undefined;
+  const changes = asset.state === "changes_requested" ? decisions.find((d) => d.kind === "request_changes") : undefined;
+
   return (
-    <div className="space-y-6">
-      <PageHeader title={asset.title} description={`${PRODUCT_LABELS[asset.product]}, ${CHANNEL_LABELS[asset.channel]}`} />
-      <StatusBanner state={asset.state} role={user.role} />
-      <Card>
-        <CardBody className="whitespace-pre-wrap">{currentVersion.contentText}</CardBody>
-      </Card>
-      <ul className="space-y-2">
-        {findings.map((finding) => (
-          <li key={finding.id}>
-            <SeverityBadge severity={finding.severity} /> {finding.rule.name}: {finding.reason}
-          </li>
-        ))}
-      </ul>
-      <ul className="space-y-1 text-sm text-muted">
-        {events.map((event) => (
-          <li key={event.id}>
-            {formatDateTime(event.createdAt)}: {event.summary}
-          </li>
-        ))}
-      </ul>
-    </div>
+    <>
+      <PageHeader
+        title={asset.title}
+        description={`${PRODUCT_LABELS[asset.product]}, ${CHANNEL_LABELS[asset.channel]}, ${asset.placement}. ${formatLaunch(asset.launchDate)}.`}
+      />
+      <Tabs
+        label="Ad sections"
+        items={[
+          {
+            id: "ad",
+            label: "Ad",
+            content: (
+              <AdWorkspace
+                // A new version or state starts the editor afresh.
+                key={`${currentVersion.id}-${currentVersion.contentHash}-${asset.state}`}
+                assetId={asset.id}
+                state={asset.state}
+                role={user.role}
+                text={currentVersion.contentText}
+                file={
+                  currentVersion.fileData && currentVersion.fileMime
+                    ? { mime: currentVersion.fileMime, url: `data:${currentVersion.fileMime};base64,${currentVersion.fileData}` }
+                    : null
+                }
+                findings={findings}
+                passed={passed}
+                check={
+                  latestCheckRun
+                    ? {
+                        status: latestCheckRun.status,
+                        reason: latestCheckRun.statusReason,
+                        ruleCount: latestCheckRun.ruleIdsChecked.length,
+                      }
+                    : null
+                }
+                ruleCount={rules.filter((rule) => ruleApplies(rule, asset)).length}
+                fixedCount={fixedCount}
+                offer={
+                  offered?.fixText
+                    ? {
+                        fixText: offered.fixText,
+                        note: offered.note,
+                        reviewer: offered.reviewerName,
+                        editedSince: offered.versionId !== currentVersion.id,
+                      }
+                    : null
+                }
+                changesNote={changes?.note ? { note: changes.note, reviewer: changes.reviewerName } : null}
+                approval={approval ? <ApprovalCard approval={approval} /> : null}
+              />
+            ),
+          },
+          { id: "history", label: "History", content: <History events={events} versions={versions} /> },
+        ]}
+      />
+    </>
   );
 }

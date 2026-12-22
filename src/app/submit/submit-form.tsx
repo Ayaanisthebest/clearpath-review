@@ -1,0 +1,151 @@
+"use client";
+
+import { useActionState, useState, useTransition, type FormEvent } from "react";
+import { CheckProgress } from "@/components/ad/check-progress";
+import { Button } from "@/components/ui/button";
+import { Field } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Select, toOptions } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { CHANNEL_LABELS, PRODUCT_LABELS } from "@/lib/labels";
+import { ruleApplies } from "@/lib/rules/select-rules";
+import type { AssetSource, Channel, Product, Rule } from "@/lib/types";
+import { checkAdAction } from "./actions";
+import { EXAMPLES, type Example } from "./examples";
+
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+
+export function SubmitForm({
+  source,
+  offers,
+  rules,
+  defaultLaunchDate,
+}: {
+  source: AssetSource;
+  offers: { id: string; product: Product; label: string }[];
+  rules: Pick<Rule, "id" | "type" | "active" | "products" | "channels" | "appliesToSource">[];
+  defaultLaunchDate: string;
+}) {
+  const [state, action] = useActionState(checkAdAction, { error: null });
+  const [pending, startTransition] = useTransition();
+  const [values, setValues] = useState({
+    title: "",
+    text: "",
+    product: "personal_loan" as Product,
+    channel: "social" as Channel,
+    audience: "",
+    placement: "",
+    launchDate: defaultLaunchDate,
+    offerId: "",
+  });
+  const [fileError, setFileError] = useState<string | null>(null);
+  const [sample, setSample] = useState<string | null>(null);
+
+  const set = (name: keyof typeof values) => (event: { target: { value: string } }) =>
+    setValues((v) => ({ ...v, [name]: event.target.value }));
+  const offerOptions = offers.filter((o) => o.product === values.product).map((o) => ({ value: o.id, label: o.label }));
+  const ruleCount = rules.filter((rule) => ruleApplies(rule, { ...values, source, offerId: values.offerId || null })).length;
+
+  function fill(example: Example) {
+    const offer = offers.find((o) => o.product === example.product);
+    setValues({
+      title: example.title,
+      text: example.text,
+      product: example.product,
+      channel: example.channel,
+      audience: example.audience,
+      placement: example.placement,
+      launchDate: defaultLaunchDate,
+      offerId: offer?.id ?? "",
+    });
+    setSample(example.label);
+  }
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    // Sent by hand, so React doesn't clear the file field when the answer is an error.
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    startTransition(() => action(data));
+  }
+
+  return (
+    <div className="max-w-3xl space-y-5">
+      <div className="rounded-lg border border-line bg-surface px-4 py-3">
+        <p className="text-sm font-medium text-ink">Try an example</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {EXAMPLES.map((example) => (
+            <Button key={example.label} type="button" size="sm" variant="secondary" onClick={() => fill(example)}>
+              {example.label}
+            </Button>
+          ))}
+        </div>
+        {sample ? (
+          <p role="status" className="mt-2 text-sm text-muted">
+            Filled in with a {sample.toLowerCase()}. It is made up and breaks rules on purpose.
+          </p>
+        ) : null}
+      </div>
+
+      <form onSubmit={onSubmit} className="space-y-5">
+        <Field label="Title" htmlFor="title" hint="For your list of ads. It is not part of the ad.">
+          <Input id="title" name="title" required maxLength={120} value={values.title} onChange={set("title")} />
+        </Field>
+        <Field label="Ad text" htmlFor="text" hint="Paste the text, upload a file below, or both.">
+          <Textarea id="text" name="text" rows={9} maxLength={20000} value={values.text} onChange={set("text")} />
+        </Field>
+        <Field label="Image or PDF" htmlFor="file" optional error={fileError} hint="PNG, JPEG, WebP or GIF, or a single-page PDF. Up to 4 MB.">
+          <input
+            id="file"
+            name="file"
+            type="file"
+            accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+            aria-describedby="file-hint"
+            className="w-full rounded-md border border-dashed border-line-strong bg-surface p-4 text-sm"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file && file.size > MAX_FILE_BYTES) {
+                event.target.value = "";
+                setFileError("That file is over 4 MB. Choose a smaller one.");
+              } else setFileError(null);
+            }}
+          />
+        </Field>
+        <div className="grid gap-5 sm:grid-cols-2">
+          <Field label="Product" htmlFor="product">
+            <Select
+              id="product"
+              name="product"
+              options={toOptions(PRODUCT_LABELS)}
+              value={values.product}
+              onChange={(e) => setValues((v) => ({ ...v, product: e.target.value as Product, offerId: "" }))}
+            />
+          </Field>
+          <Field label="Channel" htmlFor="channel">
+            <Select id="channel" name="channel" options={toOptions(CHANNEL_LABELS)} value={values.channel} onChange={set("channel")} />
+          </Field>
+          <Field label="Audience" htmlFor="audience">
+            <Input id="audience" name="audience" required maxLength={200} value={values.audience} onChange={set("audience")} />
+          </Field>
+          <Field label="Placement" htmlFor="placement">
+            <Input id="placement" name="placement" required maxLength={200} value={values.placement} onChange={set("placement")} />
+          </Field>
+          <Field label="Launch date" htmlFor="launchDate">
+            <Input id="launchDate" name="launchDate" type="date" required value={values.launchDate} onChange={set("launchDate")} />
+          </Field>
+          <Field label="Linked offer" htmlFor="offerId" optional hint="Link it to compare the rates and fees in the ad.">
+            <Select id="offerId" name="offerId" options={offerOptions} placeholder="No linked offer" value={values.offerId} onChange={set("offerId")} />
+          </Field>
+        </div>
+        {state.error && !pending ? (
+          <p role="alert" className="rounded-lg border border-high-line bg-high-soft px-4 py-3 text-sm text-high">
+            {state.error}
+          </p>
+        ) : null}
+        {pending ? <CheckProgress ruleCount={ruleCount} /> : null}
+        <Button type="submit" size="lg" disabled={pending}>
+          {pending ? "Checking…" : "Check my ad"}
+        </Button>
+      </form>
+    </div>
+  );
+}

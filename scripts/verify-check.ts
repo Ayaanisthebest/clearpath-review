@@ -289,6 +289,19 @@ async function main() {
   }
   ok("carry-over: fixed, carried, dismissed stays dismissed, AI outage hides nothing");
 
+  {
+    const { asset, version } = await create("Rates from just 5.99% today.");
+    await runCheck(version.id, { client: null });
+    const next = await w.createVersion({ assetId: asset.id, actorId: "u_maya", contentText: "Rates from just 7.99% today." });
+    await runCheck(next.version.id, { client: null });
+    const aprLabel = (await q.getFindingsForVersion(next.version.id)).find((f) => f.ruleId === "REGZ-APR-TERM")!;
+    assert(aprLabel.carriedFromFindingId, "an edited quote with the same problem is carried, not fixed");
+    const old = await q.getFindingsForVersion(version.id);
+    assert.equal(old.find((f) => f.ruleId === "REGZ-APR-TERM")!.status, "open");
+    assert.equal(old.find((f) => f.ruleId === "OFFER-MATCH")!.status, "fixed_by_submitter");
+  }
+  ok("carry-over: a reworded quote with the same problem is not counted as fixed");
+
   // Cache
   {
     const text = "A ClearPath loan can help you plan your next project with confidence.";

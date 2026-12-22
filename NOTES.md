@@ -150,6 +150,18 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Re-review grouping.** A finding from the last review that is not flagged again counts as fixed. If the words are still there and no check can confirm the fix (a reviewer's own finding, or the AI check did not run), it is listed under "Still open" with an "Add it again" button.
 - **Inline Approve** on Fast-track is offered only when the current version has a completed check and no open or agreed findings.
 
+## Check and submitter
+
+- **Using the pipeline** (`src/lib/check/run-check.ts`): `runCheck(versionId)` after any new version or use change, `runCodeChecksOnly(versionId)` after an offer change. Both can be run again on the same version: existing findings and decisions on them are kept, new ones are added, and open ones that no longer fire are removed. Neither changes the ad's state.
+- **`suggestedFix: ""`** means "remove the quoted words" (FDIC claims, injected instructions). `null` means there is no suggested fix.
+- **Cache.** The verified AI answer is kept in the `check_completed` event's `detail.aiResult` under `detail.cacheKey`; there is no column for it in `check_runs`. Seeded runs have neither.
+- **Outside my area:** added the `finding_left` event type in `src/lib/types.ts` (for "Leave for reviewer"), and the `verify:check` script in `package.json`.
+- **Carry-over.** A finding is not called fixed when its words are still in the ad and its rule was not checked (for example the AI was unavailable), or when a reviewer added it by hand. It is carried to the new version instead.
+- **Edit this ad** (approved) warns first; the approval is withdrawn when the change is saved, because `createVersion` is only allowed before that point.
+- **Uploaded files.** The type is read from the file's bytes. A PDF whose page count can't be read is rejected. Editing the text of an image ad does not change the image, so the submitter can replace or remove it.
+- **AI request.** One call with structured output, no tools, `effort: "medium"`, 45 s timeout, one retry (none after a timeout). On the default model it also asks for the API's server-side refusal fallback (beta), and retries without it if the request is rejected. Not yet tried against the live API: there is no key on the build machine.
+- **Settings:** `ANTHROPIC_API_KEY`, `REVIEW_MODEL`, `AI_CHECKS_PER_IP_PER_HOUR` (20), `AI_CHECKS_PER_DAY` (400).
+
 ## Memory, offers, dashboard
 
 - **Memory** (`src/lib/rules/memory.ts`): functions throw `WorkflowError`, check that `createdBy` is a reviewer, and write no events, so the caller logs `rule_added` or `guidance_added` if the ad's history should show it.

@@ -314,7 +314,16 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
 
   for (const candidate of input.candidates) {
     const same = [...unmatched].find((f) => matches(f, candidate));
-    const before = previous.find((f) => f.status !== "fixed_by_submitter" && !carried.has(f.id) && matches(f, candidate));
+    const earlier = previous.filter((f) => f.status !== "fixed_by_submitter" && !carried.has(f.id));
+    const exact = earlier.find((f) => matches(f, candidate));
+    // If a rule was flagged once before and is flagged once now, an edited quote is the
+    // same problem, not a fixed one and a new one. A dismissal does not follow the edit.
+    const sameRule = (f: { ruleId: string }) => f.ruleId === candidate.ruleId;
+    const reworded =
+      !exact && input.candidates.filter(sameRule).length === 1 && previous.filter(sameRule).length === 1
+        ? earlier.find((f) => sameRule(f) && f.status !== "dismissed")
+        : undefined;
+    const before = exact ?? reworded;
     if (before) carried.add(before.id);
     if (same) {
       unmatched.delete(same);

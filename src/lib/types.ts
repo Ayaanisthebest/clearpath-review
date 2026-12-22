@@ -102,6 +102,7 @@ export const EVENT_TYPES = [
   "finding_dismissed",
   "finding_added",
   "finding_fixed",
+  "finding_left",
   "rule_added",
   "guidance_added",
   "offer_changed",

@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "db:generate": "drizzle-kit generate",
     "verify:foundation": "tsx scripts/verify-foundation.ts",
+    "verify:check": "tsx scripts/verify-check.ts",
     "verify:admin": "tsx scripts/verify-admin.ts",
     "verify:review": "tsx scripts/verify-review.ts"
   },

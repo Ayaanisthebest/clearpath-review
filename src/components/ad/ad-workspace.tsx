@@ -1,0 +1,345 @@
+"use client";
+
+import { useRef, useState, useTransition, type ReactNode } from "react";
+import { acceptFixAction, leaveFindingAction, saveAction, type ActionResult } from "@/app/ads/[id]/actions";
+import { CheckNotice } from "@/components/findings/check-notice";
+import { FindingCard } from "@/components/findings/finding-card";
+import { PassedChecks, type PassedRule } from "@/components/findings/passed-checks";
+import type { FindingCardData } from "@/components/findings/types";
+import { StatusBanner } from "@/components/layout/status-banner";
+import { Button } from "@/components/ui/button";
+import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
+import { Dialog } from "@/components/ui/dialog";
+import { Textarea } from "@/components/ui/textarea";
+import { applyFix } from "@/lib/check/text";
+import { getNextStep, getPrimaryAction } from "@/lib/labels";
+import type { AssetState, CheckStatus, Role } from "@/lib/types";
+import { CheckProgress } from "./check-progress";
+import { DiffView } from "./diff-view";
+import { HighlightedText } from "./highlighted-text";
+
+export type WorkspaceProps = {
+  assetId: string;
+  state: AssetState;
+  role: Role;
+  /** The text of the current version. */
+  text: string;
+  /** The uploaded image or PDF as a data URL. */
+  file: { mime: string; url: string } | null;
+  findings: FindingCardData[];
+  passed: PassedRule[];
+  check: { status: CheckStatus; reason: string | null; ruleCount: number } | null;
+  /** How many rules a new check would run. */
+  ruleCount: number;
+  fixedCount: number;
+  /** The reviewer's offered fix, while the state is fix_offered. */
+  offer: { fixText: string; note: string | null; reviewer: string; editedSince: boolean } | null;
+  /** The note that came with "Request changes". */
+  changesNote: { note: string; reviewer: string } | null;
+  /** The approval record, shown while approved. */
+  approval: ReactNode;
+};
+
+export function AdWorkspace(props: WorkspaceProps) {
+  const { assetId, state, role, text, file, findings, offer } = props;
+  const [draft, setDraft] = useState(text);
+  const [editing, setEditing] = useState(false);
+  const [focused, setFocused] = useState<string | null>(null);
+  const [applied, setApplied] = useState<string[]>([]);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [removeFile, setRemoveFile] = useState(false);
+  const [newFile, setNewFile] = useState(false);
+  const [warnEdit, setWarnEdit] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState<"check" | "other" | null>(null);
+  const [pending, startTransition] = useTransition();
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  // Draft and changes requested are editable at once; the others ask first.
+  const editable = state === "draft" || state === "changes_requested" || ((state === "fix_offered" || state === "approved") && editing);
+  const dirty = draft !== text || removeFile || newFile;
+  const unresolved = findings.filter((f) => f.status === "open" || f.status === "agreed");
+  const dismissed = findings.filter((f) => f.status === "dismissed");
+  const showEditor = editable && editing;
+
+  function run(kind: "check" | "other", action: () => Promise<ActionResult>) {
+    setError(null);
+    setBusy(kind);
+    startTransition(async () => {
+      const result = await action();
+      setError(result.error);
+      setBusy(null);
+    });
+  }
+
+  function save(intent: "check" | "submit") {
+    const data = new FormData();
+    data.set("text", draft);
+    data.set("intent", intent);
+    const upload = fileInput.current?.files?.[0];
+    if (upload) data.set("file", upload);
+    else if (removeFile) data.set("removeFile", "1");
+    run("check", () => saveAction(assetId, data));
+  }
+
+  function select(id: string) {
+    setFocused(id);
+    const card = document.getElementById(`finding-${id}`);
+    card?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    card?.focus({ preventScroll: true });
+  }
+
+  function apply(finding: FindingCardData) {
+    const next = applyFix(draft, finding.quote, finding.suggestedFix ?? "");
+    setFocused(finding.id);
+    if (next === null) return setFailed(finding.id);
+    setFailed(null);
+    setDraft(next);
+    setApplied((ids) => [...ids, finding.id]);
+    setEditing(true);
+  }
+
+  const primaryLabel = getPrimaryAction(state, role);
+  const primary =
+    state === "draft" || state === "changes_requested" ? (
+      <Button type="button" disabled={pending} onClick={() => save("submit")}>
+        {primaryLabel}
+      </Button>
+    ) : state === "fix_offered" ? (
+      <Button type="button" disabled={pending} onClick={() => run("other", () => acceptFixAction(assetId))}>
+        {primaryLabel}
+      </Button>
+    ) : null;
+
+  const warning =
+    (state === "draft" || state === "changes_requested") && unresolved.length > 0
+      ? ` ${unresolved.length} ${unresolved.length === 1 ? "finding is" : "findings are"} still open. You can submit anyway, and the reviewer will see ${unresolved.length === 1 ? "it" : "them"}.`
+      : "";
+
+  return (
+    <div className="space-y-5">
+      <StatusBanner
+        state={state}
+        role={role}
+        detail={warning || dirty ? `${getNextStep(state, role)}${dirty ? " Your edits are saved and checked when you submit." : warning}` : undefined}
+      >
+        {primary}
+      </StatusBanner>
+
+      {error ? (
+        <p role="alert" className="rounded-lg border border-high-line bg-high-soft px-4 py-3 text-sm text-high">
+          {error}
+        </p>
+      ) : null}
+      {busy === "check" ? <CheckProgress ruleCount={props.ruleCount} /> : null}
+
+      {props.approval ? (
+        <>
+          {props.approval}
+          {!editing ? (
+            <Button type="button" variant="secondary" onClick={() => setWarnEdit(true)}>
+              Edit this ad
+            </Button>
+          ) : null}
+          <Dialog open={warnEdit} onClose={() => setWarnEdit(false)} title="Edit an approved ad?">
+            <p className="text-sm text-muted">
+              The approval covers this exact text. If you save a change, the approval is withdrawn and the ad goes back to
+              Compliance for re-review.
+            </p>
+            <div className="mt-5 flex flex-wrap justify-end gap-3">
+              <Button type="button" variant="secondary" onClick={() => setWarnEdit(false)}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                onClick={() => {
+                  setWarnEdit(false);
+                  setEditing(true);
+                }}
+              >
+                Edit this ad
+              </Button>
+            </div>
+          </Dialog>
+        </>
+      ) : null}
+
+      {props.changesNote ? (
+        <div className="rounded-lg border border-accent-line bg-surface px-5 py-4">
+          <p className="font-medium text-ink">{props.changesNote.reviewer} asked for changes</p>
+          <p className="mt-1 whitespace-pre-wrap text-sm text-ink">{props.changesNote.note}</p>
+        </div>
+      ) : null}
+
+      {offer ? (
+        <Card>
+          <CardHeader>
+            <CardTitle>{offer.reviewer}&apos;s proposed wording</CardTitle>
+          </CardHeader>
+          <CardBody className="space-y-4">
+            {offer.note ? <p className="whitespace-pre-wrap text-sm text-ink">Note: {offer.note}</p> : null}
+            <DiffView before={text} after={offer.fixText} />
+            <p className="text-sm text-muted">Green words are added. Red, struck-through words are removed.</p>
+            {offer.editedSince ? (
+              <p className="text-sm text-medium">
+                You have saved your own edit. Accepting replaces it with the reviewer&apos;s wording.
+              </p>
+            ) : null}
+            <div className="flex flex-wrap gap-3">
+              <Button type="button" disabled={pending} onClick={() => run("other", () => acceptFixAction(assetId))}>
+                Accept fix and approve
+              </Button>
+              {!editing ? (
+                <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+                  Edit it myself instead
+                </Button>
+              ) : null}
+            </div>
+          </CardBody>
+        </Card>
+      ) : null}
+
+      <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
+        <div className="min-w-0 space-y-4">
+          <Card>
+            <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+              <CardTitle>{showEditor ? "Edit the ad" : "Your ad"}</CardTitle>
+              {editable ? (
+                <Button type="button" size="sm" variant="ghost" onClick={() => setEditing(!editing)}>
+                  {showEditor ? "Show highlights" : "Edit text"}
+                </Button>
+              ) : null}
+            </CardHeader>
+            <CardBody>
+              {showEditor ? (
+                <Textarea aria-label="Ad text" rows={14} maxLength={20000} value={draft} onChange={(e) => setDraft(e.target.value)} />
+              ) : draft ? (
+                <HighlightedText text={draft} highlights={unresolved} focused={focused} onSelect={select} />
+              ) : (
+                <p className="text-muted">No text was read from the file.</p>
+              )}
+            </CardBody>
+          </Card>
+
+          {file ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>Uploaded {file.mime === "application/pdf" ? "PDF" : "image"}</CardTitle>
+              </CardHeader>
+              <CardBody className="space-y-3">
+                {file.mime === "application/pdf" ? (
+                  <a href={file.url} download="ad.pdf" className="text-accent underline">
+                    Download the PDF
+                  </a>
+                ) : (
+                  // A data URL from the database: there is nothing for next/image to optimise.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={file.url} alt="The uploaded ad" className="max-w-full rounded border border-line" />
+                )}
+                <p className="text-sm text-muted">The text shown above was read from this file or typed with it.</p>
+              </CardBody>
+            </Card>
+          ) : null}
+
+          {editable ? (
+            <Card>
+              <CardBody className="space-y-3">
+                <label className="block text-sm font-medium text-ink">
+                  {file ? "Replace the file" : "Add an image or single-page PDF"}
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
+                    onChange={(e) => setNewFile(Boolean(e.target.files?.length))}
+                    className="mt-1.5 block w-full text-sm"
+                  />
+                </label>
+                {file ? (
+                  <>
+                    <label className="flex items-center gap-2 text-sm text-ink">
+                      <input type="checkbox" checked={removeFile} onChange={(e) => setRemoveFile(e.target.checked)} />
+                      Remove the file and keep only the text
+                    </label>
+                    <p className="text-sm text-muted">
+                      Editing the text does not change the artwork. If the artwork has the problem, replace or remove it.
+                    </p>
+                  </>
+                ) : null}
+                <div className="flex flex-wrap gap-3">
+                  <Button type="button" variant="secondary" disabled={pending} onClick={() => save("check")}>
+                    {state === "approved" ? "Save and send for re-review" : "Re-check"}
+                  </Button>
+                  {state === "fix_offered" ? (
+                    <Button type="button" disabled={pending} onClick={() => save("submit")}>
+                      Submit my edit to Compliance
+                    </Button>
+                  ) : null}
+                  {dirty ? (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      disabled={pending}
+                      onClick={() => {
+                        setDraft(text);
+                        setApplied([]);
+                        setRemoveFile(false);
+                        setNewFile(false);
+                        if (fileInput.current) fileInput.current.value = "";
+                      }}
+                    >
+                      Undo my edits
+                    </Button>
+                  ) : null}
+                </div>
+              </CardBody>
+            </Card>
+          ) : null}
+        </div>
+
+        <div className="min-w-0 space-y-4">
+          <h2 className="text-lg font-semibold text-ink">Findings ({unresolved.length})</h2>
+          {state !== "approved" || props.check ? (
+            <CheckNotice
+              status={props.check?.status ?? null}
+              reason={props.check?.reason ?? null}
+              findingCount={unresolved.length}
+              ruleCount={props.check?.ruleCount ?? 0}
+            />
+          ) : (
+            <p className="text-sm text-muted">This version is the reviewer&apos;s wording, approved as it stands.</p>
+          )}
+          {props.fixedCount > 0 ? (
+            <p className="text-sm font-medium text-positive">
+              This version fixed {props.fixedCount} {props.fixedCount === 1 ? "finding" : "findings"}.
+            </p>
+          ) : null}
+          <ul className="space-y-3">
+            {unresolved.map((finding) => (
+              <FindingCard
+                key={finding.id}
+                finding={finding}
+                focused={focused === finding.id}
+                applied={applied.includes(finding.id)}
+                cantApply={failed === finding.id}
+                // In fix_offered the cards only take fixes once the submitter chooses to edit.
+                onApply={editable ? () => apply(finding) : undefined}
+                onLeave={editable ? () => run("other", () => leaveFindingAction(assetId, finding.id)) : undefined}
+              />
+            ))}
+          </ul>
+          {dismissed.length > 0 ? (
+            <details className="rounded-lg border border-line bg-surface px-4 py-3">
+              <summary className="font-medium text-ink">Dismissed by the reviewer ({dismissed.length})</summary>
+              <ul className="mt-3 space-y-3">
+                {dismissed.map((finding) => (
+                  <FindingCard key={finding.id} finding={finding} focused={false} applied={false} cantApply={false} />
+                ))}
+              </ul>
+            </details>
+          ) : null}
+          <PassedChecks rules={props.passed} />
+        </div>
+      </div>
+    </div>
+  );
+}
