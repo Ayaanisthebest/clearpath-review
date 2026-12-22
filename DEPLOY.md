@@ -91,7 +91,7 @@ Use the project's production address (shown on the project overview, usually `yo
 
 - [ ] The home page loads with its two buttons. The first load can take a few seconds.
 - [ ] **Check an ad**: choose **Sample personal loan ad**, then **Check my ad**. Findings appear.
-- [ ] **The AI really ran:** there is no "The AI check could not run" notice, and the findings include one about false urgency ("Only 20 spots left"), which only the AI checks.
+- [ ] **The AI really ran:** there is no notice saying the AI check could not run or is not set up, and the findings include one about false urgency ("Only 20 spots left"), which only the AI checks.
 - [ ] Paste an ad of your own and check it.
 - [ ] Upload an image of an ad, ideally 3 to 4 MB. It should show on the ad page with the text read from it.
 - [ ] **Submit to Compliance**, switch **Viewing as** to Priya Shah, and find the ad in the **Review queue**. Agree or dismiss its findings and make a decision.

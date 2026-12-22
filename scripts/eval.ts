@@ -55,12 +55,13 @@ async function main() {
   const gap = provider?.name === "gemini" ? Math.ceil(60_000 / geminiRpm) : 0;
   let lastStart = 0;
   let limitExhausted = false;
-  if (gap) console.log(`Pacing Gemini at ${geminiRpm} requests a minute: about ${Math.ceil((24 * gap) / 60_000)} minutes.\n`);
 
   await ensureDb();
   const rules = await db.select().from(t.rules);
   const offers = await db.select().from(t.offers);
   const { cases } = JSON.parse(readFileSync("eval/cases.json", "utf8")) as { cases: Case[] };
+
+  if (gap) console.log(`Pacing Gemini at ${geminiRpm} requests a minute: about ${Math.ceil((cases.length * gap) / 60_000)} minutes.\n`);
 
   // A label for a rule that can't apply to its ad is a mistake in the cases, not a miss.
   for (const c of cases) {
