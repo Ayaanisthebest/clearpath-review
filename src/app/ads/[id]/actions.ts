@@ -1,12 +1,25 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
 import { checkText, InputError, readUpload } from "@/lib/check/input";
 import { runCheck } from "@/lib/check/run-check";
 import { getAssetDetail, getLatestCheckRun } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
-import { acceptFix, createVersion, declineFix, logEvent, resubmit, submitAsset, WorkflowError } from "@/lib/workflow";
+import { CHANNELS, PRODUCTS } from "@/lib/types";
+import {
+  acceptFix,
+  createVersion,
+  declineFix,
+  logEvent,
+  resubmit,
+  submitAsset,
+  updateAssetDetails,
+  updateAssetUse,
+  WorkflowError,
+} from "@/lib/workflow";
 
 export type ActionResult = { error: string | null };
 
@@ -67,6 +80,43 @@ export async function acceptFixAction(assetId: string): Promise<ActionResult> {
   return attempt(assetId, async () => {
     const { user } = await asOwner(assetId);
     await acceptFix({ assetId, actorId: user.id });
+  });
+}
+
+const details = z.object({
+  title: z.string().trim().min(1, "Give the ad a title.").max(120, "Keep the title under 120 characters."),
+  launchDate: z.iso.date("Choose a launch date."),
+  // Left out while the use is locked.
+  product: z.enum(PRODUCTS, "Choose a product.").optional(),
+  channel: z.enum(CHANNELS, "Choose a channel.").optional(),
+  audience: z.string().trim().max(200, "Keep the audience under 200 characters.").optional(),
+  placement: z.string().trim().max(200, "Keep the placement under 200 characters.").optional(),
+  offerId: z.string().max(80).optional(),
+});
+
+/** Saves "Edit details". A change of use or offer checks the ad again. */
+export async function saveDetailsAction(assetId: string, formData: FormData): Promise<ActionResult> {
+  return attempt(assetId, async () => {
+    const { user, detail } = await asOwner(assetId);
+    const parsed = details.safeParse(Object.fromEntries(formData));
+    if (!parsed.success) throw new InputError(parsed.error.issues[0].message);
+    const { title, launchDate, audience, placement, offerId, ...rest } = parsed.data;
+    const { asset } = detail;
+    const use = {
+      ...rest,
+      audience: audience === undefined ? undefined : audience || DEFAULT_AUDIENCE,
+      placement: placement === undefined ? undefined : placement || DEFAULT_PLACEMENT,
+      offerId: offerId === undefined ? undefined : offerId || null,
+    };
+    const useChanged = (Object.keys(use) as (keyof typeof use)[]).some(
+      (key) => use[key] !== undefined && use[key] !== asset[key],
+    );
+    const actor = { assetId, actorId: user.id };
+    // The use first: if it is refused, nothing else has been saved.
+    const updated = useChanged ? await updateAssetUse({ ...actor, ...use }) : asset;
+    await updateAssetDetails({ ...actor, title, launchDate });
+    if (useChanged) await runCheck(updated.currentVersionId);
+    revalidatePath("/queue");
   });
 }
 

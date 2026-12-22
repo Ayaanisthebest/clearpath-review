@@ -142,6 +142,31 @@ async function main() {
   for (let i = 1; i < moves.length; i++) assert.equal(moves[i].detail.from, moves[i - 1].detail.to);
   console.log("transitions", moves.map((e) => e.detail.to).join(" > "));
 
+  // Editing details. Title and launch date never reopen; a change of use does.
+  const extra = await w.createAsset({
+    actorId: maya, title: "Details ad", product: "personal_loan", channel: "social", audience: "Adults",
+    placement: "Feed", launchDate: "2027-03-01", offerId: "o_personal_loan", contentText: "Details text",
+  });
+  const own = { assetId: extra.asset.id, actorId: maya };
+  const byPriya = { assetId: extra.asset.id, actorId: priya };
+  await w.submitAsset(own);
+  assert.equal((await w.updateAssetDetails({ ...own, title: "Renamed" })).state, "with_compliance");
+  await fails(w.updateAssetUse({ ...own, channel: "sms" }), /only its title and launch date/);
+  await w.requestChanges({ ...byPriya, note: "Wrong channel" });
+  await fails(w.updateAssetUse({ ...own, product: "credit_card" }), /different product/);
+  await fails(w.resubmit(own), /Edit the ad/);
+  await w.updateAssetUse({ ...own, channel: "email" });
+  assert.equal((await w.resubmit(own)).state, "with_compliance");
+  await w.approveWithFix({ ...byPriya, fixText: "Details text, fixed" });
+  const withdrawn = await w.updateAssetUse({ ...own, offerId: null });
+  assert.deepEqual([withdrawn.state, withdrawn.offerId], ["needs_re_review", null]);
+  assert.equal((await q.getDecisionsForAsset(extra.asset.id))[0].fixStatus, "withdrawn");
+  await fails(w.acceptFix(own), /no fix to accept/);
+  await w.approve(byPriya);
+  assert.equal((await w.updateAssetDetails({ ...own, launchDate: "2027-04-01" })).state, "approved");
+  assert.equal((await w.updateAssetUse({ ...own, offerId: "o_personal_loan" })).state, "needs_re_review");
+  console.log("edit details: ok");
+
   // Expiry. The seeded ad that lapses soon is still approved.
   const soon = "a_maya_mortgage_page";
   const assetRow = async (id: string) => (await db.select().from(t.assets).where(eq(t.assets.id, id)))[0];

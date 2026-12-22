@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { AdWorkspace } from "@/components/ad/ad-workspace";
 import { ApprovalCard } from "@/components/ad/approval-card";
+import { EditDetails } from "@/components/ad/edit-details";
 import { History } from "@/components/ad/history";
 import type { FindingCardData } from "@/components/findings/types";
 import { PageHeader } from "@/components/layout/page-header";
@@ -11,7 +12,7 @@ import * as t from "@/db/schema";
 import { DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
 import { CHANNEL_LABELS, formatLaunch, getExpiryNotice, PRODUCT_LABELS } from "@/lib/labels";
-import { getAssetDetail, getEventsForAsset, getVersionsForAsset } from "@/lib/queries";
+import { getAssetDetail, getEventsForAsset, getOffers, getVersionsForAsset } from "@/lib/queries";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import { getCurrentUser } from "@/lib/session";
 import { expireApprovals } from "@/lib/workflow";
@@ -32,10 +33,11 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
   if (!canAccessAsset(user, asset)) {
     return <RoleNotice needs="submitter" userId={asset.submitterId} redirectTo={`/ads/${id}`} />;
   }
-  const [events, versions, rules] = await Promise.all([
+  const [events, versions, rules, offers] = await Promise.all([
     getEventsForAsset(id),
     getVersionsForAsset(id),
     db.select().from(t.rules),
+    getOffers(),
   ]);
 
   const left = new Set(events.filter((e) => e.type === "finding_left").map((e) => e.detail.findingId));
@@ -74,7 +76,23 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
     <>
       <PageHeader
         title={asset.title}
-        description={`${PRODUCT_LABELS[asset.product]}, ${CHANNEL_LABELS[asset.channel]}, ${asset.placement === DEFAULT_PLACEMENT ? "placement not specified" : asset.placement}. ${formatLaunch(asset.launchDate)}.`}
+        description={`${PRODUCT_LABELS[asset.product]}, ${CHANNEL_LABELS[asset.channel]}, ${asset.placement === DEFAULT_PLACEMENT ? "placement not specified" : asset.placement}. Audience: ${asset.audience}. Linked offer: ${detail.offer?.name ?? "none"}. ${formatLaunch(asset.launchDate)}.`}
+        action={
+          <EditDetails
+            assetId={asset.id}
+            state={asset.state}
+            values={{
+              title: asset.title,
+              product: asset.product,
+              channel: asset.channel,
+              audience: asset.audience,
+              placement: asset.placement,
+              launchDate: asset.launchDate,
+              offerId: asset.offerId ?? "",
+            }}
+            offers={offers.map((o) => ({ id: o.id, product: o.product, name: o.name }))}
+          />
+        }
       />
       <Tabs
         label="Ad sections"

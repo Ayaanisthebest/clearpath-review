@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, ensureDb, type Executor, type Tx } from "@/db";
 import * as t from "@/db/schema";
@@ -353,48 +353,121 @@ export async function createVersion(
   });
 }
 
+/** Changes the title or launch date. Neither is part of an approval, so the state stays the same. */
+export async function updateAssetDetails(
+  input: Actor & { title?: string; launchDate?: string },
+): Promise<Asset> {
+  return transact(async (tx) => {
+    const { actor, asset } = await asSubmitter(tx, input);
+    const title = input.title?.trim() ?? asset.title;
+    const launchDate = input.launchDate ?? asset.launchDate;
+    if (!title) throw new WorkflowError("Give the ad a title.");
+    const changes = [
+      title === asset.title ? null : `renamed the ad to “${title}”`,
+      launchDate === asset.launchDate ? null : `moved the launch date to ${formatDate(launchDate)}`,
+    ].filter(Boolean);
+    if (changes.length === 0) return asset;
+
+    const updated = await updateAsset(tx, asset.id, { title, launchDate });
+    await logEvent(
+      {
+        assetId: asset.id,
+        versionId: asset.currentVersionId,
+        actorId: actor.id,
+        type: "details_changed",
+        summary: `${actor.name} ${changes.join(" and ")}`,
+        detail: {
+          before: { title: asset.title, launchDate: asset.launchDate },
+          after: { title, launchDate },
+        },
+      },
+      tx,
+    );
+    return updated;
+  });
+}
+
+const USE_NAMES = {
+  product: "product",
+  channel: "channel",
+  audience: "audience",
+  placement: "placement",
+  offerId: "linked offer",
+} as const;
+
 /**
- * Changes what the ad is used for. An approval only covers one use, so changing an
- * approved ad moves it to needs_re_review. Rules depend on the use: run the check again.
+ * Changes what the ad is used for, including the linked offer. An approval only covers
+ * one use, so changing an approved ad moves it to needs_re_review. So does changing one
+ * with a fix waiting: the reviewer's wording was judged for the old use, and is withdrawn.
+ * Rules depend on the use: run the check on `currentVersionId` next.
  */
-export async function updateAssetUse(input: Actor & Partial<AssetUse>): Promise<Asset> {
+export async function updateAssetUse(
+  input: Actor & Partial<AssetUse> & { offerId?: string | null },
+): Promise<Asset> {
   return transact(async (tx) => {
     const { actor, asset } = await asSubmitter(tx, input);
     requireState(
       asset,
       ["draft", "changes_requested", "fix_offered", "approved"],
-      "Compliance is reviewing this ad, so it can't be edited right now.",
+      "Compliance is reviewing this ad, so only its title and launch date can change right now.",
     );
-    const next: AssetUse = {
+    const next = {
       product: input.product ?? asset.product,
       channel: input.channel ?? asset.channel,
       audience: input.audience ?? asset.audience,
       placement: input.placement ?? asset.placement,
+      offerId: input.offerId === undefined ? asset.offerId : input.offerId || null,
     };
-    const changed = (Object.keys(next) as (keyof AssetUse)[]).filter((key) => next[key] !== asset[key]);
+    const changed = (Object.keys(next) as (keyof typeof next)[]).filter((key) => next[key] !== asset[key]);
     if (changed.length === 0) return asset;
+    if (next.offerId) {
+      const [offer] = await tx.select().from(t.offers).where(eq(t.offers.id, next.offerId));
+      if (offer?.product !== next.product) {
+        throw new WorkflowError("That offer is for a different product. Choose another offer, or none.");
+      }
+    }
 
     const updated = await updateAsset(tx, asset.id, next);
-    const before = Object.fromEntries(changed.map((key) => [key, asset[key]]));
-    const after = Object.fromEntries(changed.map((key) => [key, next[key]]));
+    const names = changed.map((key) => USE_NAMES[key]).join(", ");
     await logEvent(
       {
         assetId: asset.id,
         versionId: asset.currentVersionId,
         actorId: actor.id,
         type: "use_changed",
-        summary: `${actor.name} changed the ${changed.join(", ")}`,
-        detail: { before, after },
+        summary: `${actor.name} changed the ${names}`,
+        detail: {
+          before: Object.fromEntries(changed.map((key) => [key, asset[key]])),
+          after: Object.fromEntries(changed.map((key) => [key, next[key]])),
+        },
       },
       tx,
     );
-    if (asset.state !== "approved") return updated;
-    return reopen(tx, asset, {
-      actorId: actor.id,
-      versionId: asset.currentVersionId,
-      summary: `The approved ad's ${changed.join(", ")} changed, so it needs re-review`,
-      detail: { reason: "use_changed" },
-    });
+    if (asset.state === "approved") {
+      return reopen(tx, asset, {
+        actorId: actor.id,
+        versionId: asset.currentVersionId,
+        summary: `The approved ad's ${names} changed, so it needs re-review`,
+        detail: { reason: "use_changed" },
+      });
+    }
+    if (asset.state !== "fix_offered") return updated;
+
+    const decision = await latestOffer(tx, asset.id);
+    await tx.update(t.decisions).set({ fixStatus: "withdrawn" }).where(eq(t.decisions.id, decision.id));
+    const reopened = await updateAsset(tx, asset.id, { state: "needs_re_review" });
+    await logEvent(
+      {
+        assetId: asset.id,
+        versionId: asset.currentVersionId,
+        actorId: actor.id,
+        type: "reopened",
+        summary: `The ad's ${names} changed while a fix was waiting, so the fix was withdrawn`,
+        detail: { reason: "use_changed", from: asset.state, to: "needs_re_review", decisionId: decision.id },
+      },
+      tx,
+    );
+    return reopened;
   });
 }
 
@@ -422,12 +495,31 @@ export async function submitAsset(input: Actor): Promise<Asset> {
   });
 }
 
-/** changes_requested → with_compliance. Needs a version newer than the one reviewed: call createVersion first. */
+/** True if the use was changed after the reviewer's last decision. That counts as a change to resubmit. */
+async function useChangedSinceDecision(tx: Tx, assetId: string): Promise<boolean> {
+  const [decision] = await tx
+    .select({ createdAt: t.decisions.createdAt })
+    .from(t.decisions)
+    .where(eq(t.decisions.assetId, assetId))
+    .orderBy(desc(t.decisions.createdAt))
+    .limit(1);
+  if (!decision) return false;
+  const changes = await tx.$count(
+    t.events,
+    and(eq(t.events.assetId, assetId), eq(t.events.type, "use_changed"), gt(t.events.createdAt, decision.createdAt)),
+  );
+  return changes > 0;
+}
+
+/**
+ * changes_requested → with_compliance. Needs a version newer than the one reviewed (call
+ * createVersion first), or a changed use.
+ */
 export async function resubmit(input: Actor): Promise<Asset> {
   return transact(async (tx) => {
     const { actor, asset } = await asSubmitter(tx, input);
     requireState(asset, ["changes_requested"], "This ad is not waiting for changes.");
-    if (asset.currentVersionId === asset.lastReviewedVersionId) {
+    if (asset.currentVersionId === asset.lastReviewedVersionId && !(await useChangedSinceDecision(tx, asset.id))) {
       throw new WorkflowError("Edit the ad before you resubmit it. This is the version the reviewer sent back.");
     }
     const version = await loadVersion(tx, asset.currentVersionId);

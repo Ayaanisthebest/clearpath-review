@@ -357,9 +357,11 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
     });
   }
 
-  // Open findings from an earlier check of this version that no longer fire.
+  // Open findings from an earlier check of this version that no longer fire, including
+  // those of rules that stopped applying when the ad's use changed.
   for (const old of unmatched) {
-    if (old.status === "open" && old.origin !== "reviewer" && input.ran.has(old.ruleId)) {
+    const applies = data.rules.some((rule) => rule.id === old.ruleId);
+    if (old.status === "open" && old.origin !== "reviewer" && (input.ran.has(old.ruleId) || !applies)) {
       await tx.delete(t.findings).where(eq(t.findings.id, old.id));
     }
   }

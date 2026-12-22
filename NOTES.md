@@ -141,6 +141,7 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **`cacheComponents` and `partialPrefetching`**, which `create-next-app` turns on, are off. Every page depends on a cookie and live data.
 - **Vercel:** without `DATABASE_URL` the app stops with a clear error instead of trying to write an embedded database.
 
+- **Edit details** (ad page, submitter). Title and launch date can change in any state (`updateAssetDetails`). Product, channel, audience, placement and linked offer go through `updateAssetUse`, which follows the editing rules: not while Compliance is reviewing; on an approved ad, or one with a fix waiting (the fix is withdrawn), it warns and reopens for re-review; otherwise the check runs again. A changed use also counts as a change when resubmitting. A re-check removes open findings from rules that no longer apply.
 - **Approval expiry** is applied lazily by `expireApprovals()` in `workflow.ts`, called by the queue, ad page, review page and My submissions before they read. An ad whose `approval_expires_at` has passed moves to `needs_re_review` with "Approval expired on <date>". The row lock and state re-check make it happen once. Other pages (dashboard, offers) catch up on the next of those visits. One seeded ad (`a_maya_mortgage_page`) expires about ten days after a seed or reset.
 
 ## Reviewer (queue and review screen)

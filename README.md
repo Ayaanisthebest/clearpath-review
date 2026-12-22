@@ -54,7 +54,7 @@ The ads you see on first load have findings written by hand as demo history. No 
 
 One exact version, for one product, channel, audience and placement. It records the reviewer, time, approval code and a 12-month expiry date. Once that date passes the ad goes back to Compliance for re-review, and the approved banner counts down in the last 30 days.
 
-Editing an approved ad's text or file reopens review, and so does a change to its linked offer. The workflow also reopens it if product, channel, audience or placement change, though no screen edits those yet.
+Editing an approved ad's text or file reopens review, and so does changing its product, channel, audience, placement or linked offer (**Edit details** on the ad page), or a change to the offer's terms. Changing only the title or launch date does not.
 
 ## Assumptions
 
