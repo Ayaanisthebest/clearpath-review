@@ -5,7 +5,12 @@ import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ensureDb } from "@/db";
 import { formatDate, PRODUCT_LABELS } from "@/lib/labels";
-import { getApprovedAssetsForOffer, getOffers } from "@/lib/queries";
+import {
+  getApprovedAssetsForOffer,
+  getAssetsInProgressForOffer,
+  getFixOfferedAssetsForOffer,
+  getOffers,
+} from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
 import { OfferForm } from "./offer-form";
 import { formatTerm, TERM_FIELDS } from "./terms";
@@ -17,7 +22,11 @@ export default async function OffersPage() {
   const user = await getCurrentUser();
   if (user.role !== "reviewer") return <RoleNotice needs="reviewer" redirectTo="/offers" />;
   const offers = await getOffers();
-  const approved = await Promise.all(offers.map((offer) => getApprovedAssetsForOffer(offer.id)));
+  const [approved, waiting, inProgress] = await Promise.all(
+    [getApprovedAssetsForOffer, getFixOfferedAssetsForOffer, getAssetsInProgressForOffer].map((get) =>
+      Promise.all(offers.map((offer) => get(offer.id))),
+    ),
+  );
   return (
     <>
       <PageHeader
@@ -62,7 +71,14 @@ export default async function OffersPage() {
                   </ul>
                 ) : null}
               </div>
-              <OfferForm offer={offer} />
+              <OfferForm
+                offer={offer}
+                effect={{
+                  approved: approved[index].length,
+                  waitingFixes: waiting[index].length,
+                  inProgress: inProgress[index].length,
+                }}
+              />
             </CardBody>
           </Card>
         ))}

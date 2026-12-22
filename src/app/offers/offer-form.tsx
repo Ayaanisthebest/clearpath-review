@@ -65,7 +65,37 @@ function ResultLine({ state }: { state: OfferFormState }) {
   );
 }
 
-export function OfferForm({ offer }: { offer: Offer }) {
+/** How many linked ads a change to this offer touches. */
+export type OfferEffect = { approved: number; waitingFixes: number; inProgress: number };
+
+const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+function EffectWarning({ effect }: { effect: OfferEffect }) {
+  const { approved, waitingFixes, inProgress } = effect;
+  return (
+    <div
+      className={
+        approved + waitingFixes > 0
+          ? "rounded-md border border-medium-line bg-medium-soft px-3 py-2 text-sm text-ink"
+          : "text-sm text-muted"
+      }
+    >
+      <p className="font-medium">
+        {approved > 0
+          ? `This will send ${count(approved, "approved ad", "approved ads")} back for re-review.`
+          : "No approved ad is linked to this offer, so none goes back for re-review."}
+      </p>
+      {waitingFixes > 0 ? (
+        <p>It also withdraws {count(waitingFixes, "fix", "fixes")} waiting to be accepted, for re-review.</p>
+      ) : null}
+      {inProgress > 0 ? (
+        <p>The exact checks run again on {count(inProgress, "linked ad", "linked ads")} still in progress.</p>
+      ) : null}
+    </div>
+  );
+}
+
+export function OfferForm({ offer, effect }: { offer: Offer; effect: OfferEffect }) {
   const [state, action] = useActionState(saveOfferAction, {});
   const id = useId();
   const fields = TERM_FIELDS[offer.product];
@@ -105,7 +135,7 @@ export function OfferForm({ offer }: { offer: Offer }) {
               />
             </Field>
           ) : null}
-          <p className="text-sm text-muted">Saving sends every approved ad linked to this offer back for re-review, withdraws any fix still waiting to be accepted, and re-runs the exact checks on linked ads still in progress.</p>
+          <EffectWarning effect={effect} />
           <SubmitButton pendingLabel="Saving and re-checking…">Save offer</SubmitButton>
         </form>
       </details>
