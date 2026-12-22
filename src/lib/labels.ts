@@ -224,3 +224,11 @@ export function formatLaunch(launchDate: string, now: Date = new Date()): string
   const unit = n === 1 ? "day" : "days";
   return days > 0 ? `Launches in ${n} ${unit}` : `Launched ${n} ${unit} ago`;
 }
+
+/** "Approval expires in 9 days" when an approval has under 30 days left, otherwise null. */
+export function getExpiryNotice(expiresAt: Date | string, now: Date = new Date()): string | null {
+  const days = daysUntil(new Date(expiresAt).toISOString().slice(0, 10), now);
+  if (days >= 30) return null;
+  if (days <= 0) return "Approval expires today";
+  return `Approval expires in ${days} ${days === 1 ? "day" : "days"}`;
+}

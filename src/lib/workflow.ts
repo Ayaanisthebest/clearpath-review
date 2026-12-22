@@ -1,10 +1,11 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, lte, sql } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, ensureDb, type Executor, type Tx } from "@/db";
 import * as t from "@/db/schema";
 import { approvalCounterKey, approvalExpiry, buildApprovalRecord, formatApprovalCode } from "@/lib/approval";
 import { contentHash } from "@/lib/content-hash";
 import { canAccessAsset } from "@/lib/access";
+import { formatDate } from "@/lib/labels";
 import type {
   Asset,
   AssetState,
@@ -643,6 +644,33 @@ export async function reopenForReReview(input: {
       detail: input.detail,
     });
   });
+}
+
+/**
+ * approved → needs_re_review for every approval whose expiry date has passed. Pages call
+ * this before they load, so there is no background job. Each ad is checked again under a
+ * row lock, so it is reopened once however many requests arrive together.
+ */
+export async function expireApprovals(now: Date = new Date()): Promise<number> {
+  await ensureDb();
+  const lapsed = and(eq(t.assets.state, "approved"), lte(t.assets.approvalExpiresAt, now));
+  const due = await db.select({ id: t.assets.id }).from(t.assets).where(lapsed);
+  let expired = 0;
+  for (const { id } of due) {
+    await db.transaction(async (tx) => {
+      const [asset] = await tx.select().from(t.assets).where(eq(t.assets.id, id)).for("update");
+      // Someone else may have reopened it while we waited for the lock.
+      if (asset?.state !== "approved" || !asset.approvalExpiresAt || asset.approvalExpiresAt > now) return;
+      await reopen(tx, asset, {
+        actorId: null,
+        versionId: asset.currentVersionId,
+        summary: `Approval expired on ${formatDate(asset.approvalExpiresAt)}`,
+        detail: { reason: "approval_expired", expiredAt: asset.approvalExpiresAt.toISOString() },
+      });
+      expired += 1;
+    });
+  }
+  return expired;
 }
 
 /**

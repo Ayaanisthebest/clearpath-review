@@ -38,6 +38,8 @@ export type WorkspaceProps = {
   changesNote: { note: string; reviewer: string } | null;
   /** The approval record, shown while approved. */
   approval: ReactNode;
+  /** "Approval expires in n days", when that is close. */
+  expiryNotice: string | null;
 };
 
 export function AdWorkspace(props: WorkspaceProps) {
@@ -121,7 +123,13 @@ export function AdWorkspace(props: WorkspaceProps) {
       <StatusBanner
         state={state}
         role={role}
-        detail={warning || dirty ? `${getNextStep(state, role)}${dirty ? " Your edits are saved and checked when you submit." : warning}` : undefined}
+        detail={
+          warning || dirty
+            ? `${getNextStep(state, role)}${dirty ? " Your edits are saved and checked when you submit." : warning}`
+            : props.expiryNotice
+              ? `${getNextStep(state, role)} ${props.expiryNotice}.`
+              : undefined
+        }
       >
         {primary}
       </StatusBanner>

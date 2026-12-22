@@ -14,12 +14,14 @@ import {
   formatDate,
   formatDateTime,
   formatLaunch,
+  getExpiryNotice,
   getSourceLabel,
   PARTNER_STATUS_LABELS,
   PRODUCT_LABELS,
 } from "@/lib/labels";
 import { getAssetDetail, getEventsForAsset, getNextInQueue, getPartnerTrackRecord } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
+import { expireApprovals } from "@/lib/workflow";
 
 export const metadata = { title: "Review" };
 
@@ -34,6 +36,7 @@ export default async function ReviewPage({
   await ensureDb();
   const user = await getCurrentUser();
   if (user.role !== "reviewer") redirect(`/ads/${encodeURIComponent(id)}`);
+  await expireApprovals();
   const detail = await getAssetDetail(id);
   if (!detail) notFound();
 
@@ -56,6 +59,7 @@ export default async function ReviewPage({
     return toView(finding, history.filter(Boolean).join(" ") || null);
   });
   const lastDecision = decisions[0];
+  const expiry = approval ? getExpiryNotice(approval.expiresAt) : null;
 
   const warning = !reviewable
     ? null
@@ -85,7 +89,7 @@ export default async function ReviewPage({
         role={user.role}
         detail={
           asset.state === "approved" && approval
-            ? `Approval ${approval.approvalCode}: version ${approval.versionNumber}, ${PRODUCT_LABELS[approval.product]}, ${CHANNEL_LABELS[approval.channel]}. Audience: ${approval.audience}. Placement: ${approval.placement}. Approved by ${approval.reviewerName} on ${formatDate(approval.approvedAt)}. Expires ${formatDate(approval.expiresAt)}.`
+            ? `Approval ${approval.approvalCode}: version ${approval.versionNumber}, ${PRODUCT_LABELS[approval.product]}, ${CHANNEL_LABELS[approval.channel]}. Audience: ${approval.audience}. Placement: ${approval.placement}. Approved by ${approval.reviewerName} on ${formatDate(approval.approvedAt)}. Expires ${formatDate(approval.expiresAt)}.${expiry ? ` ${expiry}.` : ""}`
             : undefined
         }
       >

@@ -9,6 +9,7 @@ import { ensureDb } from "@/db";
 import { CHANNEL_LABELS, formatDate, PRODUCT_LABELS } from "@/lib/labels";
 import { getAssetsForSubmitter } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
+import { expireApprovals } from "@/lib/workflow";
 
 export const metadata = { title: "My submissions" };
 
@@ -16,6 +17,7 @@ export default async function AdsPage() {
   await ensureDb();
   const user = await getCurrentUser();
   if (user.role === "reviewer") return <RoleNotice needs="submitter" redirectTo="/ads" />;
+  await expireApprovals();
   const items = await getAssetsForSubmitter(user);
   return (
     <>

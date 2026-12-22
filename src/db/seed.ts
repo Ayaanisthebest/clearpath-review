@@ -151,9 +151,35 @@ export function buildSeedData(now: Date = new Date()) {
   ];
 
   const world: SeedWorld = { now, users, offers, rules, approvalSequence: new Map() };
+  // Approved just under a year ago, so this approval lapses about ten days from now.
+  const yearBefore = new Date(now.getTime() + 10 * DAY_MS);
+  yearBefore.setUTCFullYear(yearBefore.getUTCFullYear() - 1);
+  const expiringAt = (now.getTime() - yearBefore.getTime()) / DAY_MS;
 
   const stories: SeedStory[] = [
     // Approved. Kept in order of approval so the codes run in sequence.
+    new SeedStory(world, {
+      id: "a_maya_mortgage_page",
+      title: "Prequalification help page",
+      product: "mortgage_prequal",
+      channel: "landing_page",
+      audience: "First-time home buyers",
+      placement: "clearpath.example/prequalify",
+      submitterId: "u_maya",
+      offerId: MORTGAGE_OFFER,
+      launchInDays: -(expiringAt - 5),
+      createdDaysAgo: expiringAt + 2,
+    })
+      .version(
+        expiringAt + 2,
+        `Thinking about buying a first home? See if you prequalify with ClearPath Financial using your income, savings and monthly debts. You will get a price range to help plan your search. Prequalification is an estimate, not a loan approval or a commitment to lend, and a full application is needed before any credit decision.
+
+ClearPath Financial, NMLS ID #000123. Equal Housing Lender.`,
+        [],
+      )
+      .submit(expiringAt + 1.5)
+      .approve(expiringAt, PRIYA),
+
     new SeedStory(world, {
       id: "a_ratecompare_home",
       title: "Home projects loan listing",

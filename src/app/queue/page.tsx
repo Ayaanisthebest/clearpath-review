@@ -7,6 +7,7 @@ import { Tabs } from "@/components/ui/tabs";
 import { ensureDb } from "@/db";
 import { getLatestCheckRun, getQueueLanes, QUEUE_LANES, type QueueLane } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
+import { expireApprovals } from "@/lib/workflow";
 
 export const metadata = { title: "Review queue" };
 
@@ -38,6 +39,7 @@ export default async function QueuePage({ searchParams }: { searchParams: Promis
   await ensureDb();
   const user = await getCurrentUser();
   if (user.role !== "reviewer") return <RoleNotice needs="reviewer" redirectTo="/queue" />;
+  await expireApprovals();
   const lanes = await getQueueLanes();
   const now = new Date();
 

@@ -10,10 +10,11 @@ import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
 import { DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
-import { CHANNEL_LABELS, formatLaunch, PRODUCT_LABELS } from "@/lib/labels";
+import { CHANNEL_LABELS, formatLaunch, getExpiryNotice, PRODUCT_LABELS } from "@/lib/labels";
 import { getAssetDetail, getEventsForAsset, getVersionsForAsset } from "@/lib/queries";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import { getCurrentUser } from "@/lib/session";
+import { expireApprovals } from "@/lib/workflow";
 
 export const metadata = { title: "Ad" };
 // Re-check waits for the AI.
@@ -24,6 +25,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
   await ensureDb();
   const user = await getCurrentUser();
   if (user.role === "reviewer") redirect(`/review/${id}`);
+  await expireApprovals();
   const detail = await getAssetDetail(id);
   if (!detail) notFound();
   const { asset, currentVersion, latestCheckRun, decisions, approval } = detail;
@@ -118,6 +120,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                 }
                 changesNote={changes?.note ? { note: changes.note, reviewer: changes.reviewerName } : null}
                 approval={approval ? <ApprovalCard approval={approval} /> : null}
+                expiryNotice={approval ? getExpiryNotice(approval.expiresAt) : null}
               />
             ),
           },

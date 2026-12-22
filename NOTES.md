@@ -141,6 +141,8 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **`cacheComponents` and `partialPrefetching`**, which `create-next-app` turns on, are off. Every page depends on a cookie and live data.
 - **Vercel:** without `DATABASE_URL` the app stops with a clear error instead of trying to write an embedded database.
 
+- **Approval expiry** is applied lazily by `expireApprovals()` in `workflow.ts`, called by the queue, ad page, review page and My submissions before they read. An ad whose `approval_expires_at` has passed moves to `needs_re_review` with "Approval expired on <date>". The row lock and state re-check make it happen once. Other pages (dashboard, offers) catch up on the next of those visits. One seeded ad (`a_maya_mortgage_page`) expires about ten days after a seed or reset.
+
 ## Reviewer (queue and review screen)
 
 - **Code:** `src/app/queue`, `src/app/review`, `src/components/review`. `npm run verify:review` drives the reviewer's server actions on a throwaway database. Build first with `NEXT_DIST_DIR=.next-review npm run build`.

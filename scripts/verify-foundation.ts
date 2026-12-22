@@ -19,6 +19,7 @@ async function main() {
   const t = await import("../src/db/schema");
   const q = await import("../src/lib/queries");
   const w = await import("../src/lib/workflow");
+  const { formatDate, getExpiryNotice } = await import("../src/lib/labels");
 
   await ensureDb();
   await resetDatabase(db);
@@ -140,6 +141,27 @@ async function main() {
   const moves = history.filter((e) => e.detail.to).reverse();
   for (let i = 1; i < moves.length; i++) assert.equal(moves[i].detail.from, moves[i - 1].detail.to);
   console.log("transitions", moves.map((e) => e.detail.to).join(" > "));
+
+  // Expiry. The seeded ad that lapses soon is still approved.
+  const soon = "a_maya_mortgage_page";
+  const assetRow = async (id: string) => (await db.select().from(t.assets).where(eq(t.assets.id, id)))[0];
+  const daysLeft = ((await assetRow(soon)).approvalExpiresAt!.getTime() - Date.now()) / 86_400_000;
+  assert(daysLeft > 8 && daysLeft < 12, `seeded ad expires in ${daysLeft} days`);
+  assert.match(getExpiryNotice((await assetRow(soon)).approvalExpiresAt!)!, /^Approval expires in (9|10|11) days$/);
+  assert.equal(await w.expireApprovals(), 0);
+  // Back-date it, then expire it from several requests at once.
+  const past = new Date(Date.now() - 2 * 86_400_000);
+  await db.update(t.assets).set({ approvalExpiresAt: past }).where(eq(t.assets.id, soon));
+  const counts = await Promise.all([w.expireApprovals(), w.expireApprovals(), w.expireApprovals()]);
+  assert.equal(counts.reduce((a, b) => a + b, 0), 1, "expired exactly once");
+  assert.equal(await w.expireApprovals(), 0);
+  const lapsed = await assetRow(soon);
+  assert.deepEqual([lapsed.state, lapsed.approvalCode, lapsed.approvalExpiresAt], ["needs_re_review", null, null]);
+  const expiry = (await q.getEventsForAsset(soon)).filter((e) => e.type === "reopened");
+  assert.equal(expiry.length, 1);
+  assert.equal(expiry[0].summary, `Approval expired on ${formatDate(past)}`);
+  assert((await q.getQueueLanes()).re_reviews.some((i) => i.asset.id === soon));
+  console.log("expiry: ok");
 
   await resetDatabase(db);
   assert.equal((await db.select().from(t.assets)).length, assets.length);
