@@ -509,6 +509,33 @@ async function main() {
   }
   ok("code-only re-check on an unchecked version records that the AI was not attempted");
 
+  // Plain Approve waits for the AI only when a provider is configured
+  {
+    const made = await w.createAsset({
+      actorId: "u_maya",
+      title: "Exact checks only",
+      product: "personal_loan",
+      channel: "social",
+      audience: "All",
+      placement: "Feed",
+      launchDate: "2027-01-15",
+      contentText: "ClearPath personal loans. Exact checks only.",
+    });
+    const actor = { assetId: made.asset.id, actorId: "u_priya" };
+    await w.submitAsset({ assetId: made.asset.id, actorId: "u_maya" });
+    await runCodeChecksOnly(made.version.id);
+    for (const f of await q.getFindingsForVersion(made.version.id)) {
+      await db.update(t.findings).set({ status: "dismissed", dismissReason: "test" }).where(eq(t.findings.id, f.id));
+    }
+    process.env.ANTHROPIC_API_KEY = "test-key-not-real";
+    await assert.rejects(w.approve(actor), /Run the full check/);
+    await runCheck(made.version.id, { ip: "approve", client: null });
+    await assert.rejects(w.approve(actor), /Run the full check/);
+    delete process.env.ANTHROPIC_API_KEY;
+    assert.equal((await w.approve(actor)).state, "approved");
+  }
+  ok("approve: refused without a successful AI check when a provider is configured");
+
   // Rate limit
   {
     process.env.AI_CHECKS_PER_IP_PER_HOUR = "1";

@@ -9,8 +9,9 @@ import { RunCheckButton } from "@/components/review/run-check-button";
 import { ReviewWorkspace } from "@/components/review/workspace";
 import { RiskBadge } from "@/components/ui/badge";
 import { ButtonLink } from "@/components/ui/button";
-import { ensureDb } from "@/db";
+import { db, ensureDb } from "@/db";
 import { defaultProvider } from "@/lib/check/ai-check";
+import { aiCheckMissing } from "@/lib/check/fix-check";
 import {
   CHANNEL_LABELS,
   DECISION_LABELS,
@@ -77,6 +78,9 @@ export default async function ReviewPage({
         ? "No checks ran: no text could be read from this upload. Read the file yourself before you decide."
         : (banner?.message ?? null);
 
+  // Shown beside a disabled Approve. The workflow refuses it either way.
+  const approveBlocked = reviewable && latestCheckRun ? await aiCheckMissing(db, currentVersion.id) : null;
+
   return (
     <div className="space-y-5">
       <DoneNotice assetId={done === id ? undefined : done} />
@@ -140,7 +144,7 @@ export default async function ReviewPage({
       {warning ? (
         <div className="space-y-2 rounded-lg border border-medium-line bg-medium-soft px-4 py-3 text-sm">
           <p>{warning}</p>
-          {banner?.canRun ? (
+          {banner?.canRun || (unread && approveBlocked) ? (
             <RunCheckButton assetId={asset.id} versionId={currentVersion.id} label="Run the full check" />
           ) : null}
         </div>
@@ -167,6 +171,7 @@ export default async function ReviewPage({
         passed={choices.passed}
         notFullyChecked={choices.notFullyChecked}
         reviewable={reviewable}
+        approveBlocked={approveBlocked}
       />
     </div>
   );

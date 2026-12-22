@@ -22,6 +22,7 @@ export function ReviewWorkspace({
   passed,
   notFullyChecked,
   reviewable,
+  approveBlocked,
 }: {
   assetId: string;
   versionId: string;
@@ -33,6 +34,8 @@ export function ReviewWorkspace({
   passed: string[];
   notFullyChecked: string[];
   reviewable: boolean;
+  /** Why plain Approve is not available, apart from the findings. */
+  approveBlocked: string | null;
 }) {
   const [changesOnly, setChangesOnly] = useState(true);
   const grouped = reReview !== null && changesOnly;
@@ -284,7 +287,7 @@ export function ReviewWorkspace({
         </div>
       </div>
 
-      {reviewable ? <DecisionBar assetId={assetId} versionId={versionId} text={text} findings={findings} hasFile={file !== null} /> : null}
+      {reviewable ? <DecisionBar assetId={assetId} versionId={versionId} text={text} findings={findings} hasFile={file !== null} approveBlocked={approveBlocked} /> : null}
 
       <Dialog open={adding !== null} onClose={() => setAdding(null)} title="Add a finding" wide>
         <AddFindingForm

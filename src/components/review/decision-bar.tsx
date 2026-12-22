@@ -22,12 +22,14 @@ export function DecisionBar({
   text,
   findings,
   hasFile,
+  approveBlocked,
 }: {
   assetId: string;
   versionId: string;
   text: string;
   findings: FindingView[];
   hasFile: boolean;
+  approveBlocked: string | null;
 }) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -93,12 +95,12 @@ export function DecisionBar({
               ? "You agreed there is a problem, so approve with a fix or request changes."
               : open > 0
                 ? "Agree or dismiss every open finding to enable Approve."
-                : "Nothing left to decide on. You can approve."}
+                : (approveBlocked ?? "Nothing left to decide on. You can approve.")}
           </p>
         </div>
         <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {agreed.length === 0 ? (
-            <Button type="button" size="sm" disabled={open > 0 || pending} onClick={() => run(() => approveAction({ assetId, versionId }))}>
+            <Button type="button" size="sm" disabled={open > 0 || approveBlocked !== null || pending} onClick={() => run(() => approveAction({ assetId, versionId }))}>
               {pending && !dialog ? "Approving…" : "Approve"}
             </Button>
           ) : null}

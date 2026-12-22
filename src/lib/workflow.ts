@@ -5,7 +5,7 @@ import * as t from "@/db/schema";
 import { approvalCounterKey, approvalExpiry, buildApprovalRecord, formatApprovalCode } from "@/lib/approval";
 import { contentHash } from "@/lib/content-hash";
 import { canAccessAsset } from "@/lib/access";
-import { checkNotFinished, codeCheckFix, describeFinding } from "@/lib/check/fix-check";
+import { aiCheckMissing, checkNotFinished, codeCheckFix, describeFinding } from "@/lib/check/fix-check";
 import { formatDate } from "@/lib/labels";
 import type {
   Asset,
@@ -626,6 +626,8 @@ export async function approve(input: Actor & { note?: string | null }): Promise<
     }
     const unfinished = await checkNotFinished(tx, asset.currentVersionId);
     if (unfinished) throw new WorkflowError(unfinished);
+    const unread = await aiCheckMissing(tx, asset.currentVersionId);
+    if (unread) throw new WorkflowError(unread);
     const version = await loadVersion(tx, asset.currentVersionId);
     const decision = await insertDecision(tx, {
       assetId: asset.id,

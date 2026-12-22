@@ -1,10 +1,11 @@
 /** Checks on wording a reviewer wants to approve, and on whether a check is still running. */
-import { and, eq, gt, like } from "drizzle-orm";
+import { and, desc, eq, gt, like } from "drizzle-orm";
 import { nanoid } from "nanoid";
 import { db, type Executor } from "@/db";
 import * as t from "@/db/schema";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import type { Asset, CandidateFinding } from "@/lib/types";
+import { providerConfig } from "./ai-check";
 import { runCodeRules } from "./code-rules";
 import { tidyFindings } from "./tidy";
 import { wordsKey } from "./text";
@@ -32,6 +33,28 @@ export async function checkNotFinished(executor: Executor, versionId: string): P
   if (running.length > 0) return "A check is still running on this version. Wait for it to finish, then reload.";
   const [run] = await executor.select({ id: t.checkRuns.id }).from(t.checkRuns).where(eq(t.checkRuns.versionId, versionId)).limit(1);
   return run ? null : "This version has not been checked yet. Run the check before you approve it.";
+}
+
+export const AI_CHECK_NEEDED =
+  "The AI has not checked this version, so it can't be approved as it stands. Press “Run the full check”, then approve. You can also approve with a fix or request changes.";
+export const AI_COULD_NOT_ASSESS =
+  "The AI could not assess this version, so it can't be approved as it stands. Approve with a fix or request changes.";
+
+/**
+ * Why a plain approval must wait for the AI: a provider is configured and the latest check
+ * of this version did not get an answer from it. Null without a provider, where the
+ * reviewer is warned and may approve. A code-only re-check keeps the earlier AI result.
+ */
+export async function aiCheckMissing(executor: Executor, versionId: string): Promise<string | null> {
+  if (!providerConfig()) return null;
+  const [run] = await executor
+    .select({ status: t.checkRuns.status })
+    .from(t.checkRuns)
+    .where(eq(t.checkRuns.versionId, versionId))
+    .orderBy(desc(t.checkRuns.createdAt))
+    .limit(1);
+  if (run?.status === "ok") return null;
+  return run?.status === "could_not_assess" ? AI_COULD_NOT_ASSESS : AI_CHECK_NEEDED;
 }
 
 /**
