@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Field } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { isDraftWording } from "@/lib/check/text";
 import { cn } from "@/lib/cn";
 import { FINDING_ORIGIN_LABELS, FINDING_STATUS_LABELS } from "@/lib/labels";
 import { DISMISS_REASONS, type FindingView } from "./types";
@@ -81,7 +82,12 @@ export function FindingCard({
           {finding.statusNote ? <span className="block text-muted">{finding.statusNote}</span> : null}
         </Item>
         {finding.suggestedFix !== null ? (
-          <Item label="Suggested fix">{finding.suggestedFix || "Remove these words."}</Item>
+          <Item label="Suggested fix">
+            {finding.suggestedFix || "Remove these words."}
+            {isDraftWording(finding) ? (
+              <span className="mt-1 block text-xs font-medium text-medium">Draft wording: check the facts</span>
+            ) : null}
+          </Item>
         ) : null}
         {finding.status === "dismissed" && finding.dismissReason ? (
           <Item label="Dismissed because">{finding.dismissReason}</Item>

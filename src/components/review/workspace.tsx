@@ -40,11 +40,19 @@ export function ReviewWorkspace({
   const pick = (ids: string[]) => ids.flatMap((id) => byId.get(id) ?? []);
   const groups = grouped
     ? [
-        { title: "New", list: pick(reReview.added) },
-        { title: "Still open", list: pick(reReview.stillOpen) },
-        { title: "Dismissed earlier", list: pick(reReview.dismissedEarlier) },
+        { title: "New", list: pick(reReview.added), empty: "Nothing new was flagged." },
+        { title: "Still open", list: pick(reReview.stillOpen), empty: "Nothing is left over from the last review." },
+        { title: "Dismissed earlier", list: pick(reReview.dismissedEarlier), empty: "" },
       ]
-    : [{ title: "Findings", list: findings }];
+    : [
+        {
+          title: "Findings",
+          list: findings,
+          empty: text
+            ? "No known-rule matches. A reviewer still decides."
+            : "No rule has checked this ad, because no text was read from it.",
+        },
+      ];
   const order = groups.flatMap((group) => group.list.map((finding) => finding.id));
 
   const [chosenId, setChosenId] = useState<string | null>(null);
@@ -205,7 +213,8 @@ export function ReviewWorkspace({
               {error}
             </p>
           ) : null}
-          {grouped ? (
+          {/* With the same version there is nothing the submitter could have fixed. */}
+          {grouped && reReview.fromVersion !== reReview.toVersion ? (
             <Group title="Fixed since last review" count={reReview.fixed.length} empty="Nothing was fixed.">
               {reReview.fixed.map((finding) => (
                 <FindingCard key={finding.id} finding={{ ...finding, history: null }} />
@@ -220,13 +229,7 @@ export function ReviewWorkspace({
                 key={group.title}
                 title={group.title}
                 count={group.list.length + extra.length}
-                empty={
-                  group.title === "Findings"
-                    ? text
-                      ? "No known-rule matches. A reviewer still decides."
-                      : "No rule has checked this ad, because no text was read from it."
-                    : `No ${group.title.toLowerCase()} findings.`
-                }
+                empty={group.empty}
               >
                 {group.list.map(card)}
                 {extra.map((finding) => (

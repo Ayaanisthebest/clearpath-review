@@ -251,6 +251,8 @@ async function main() {
       console.log(id, "fixed/new/still open", counts.join("/"));
     }
 
+    assert((await page("/review/a_maya_card_landing")).text.includes("Draft wording: check the facts"));
+
     // Approve refused while findings are open
     const card = "a_maya_card_landing";
     assert.match((await call("approveAction", at(card))).error ?? "", /open finding/);

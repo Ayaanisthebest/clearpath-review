@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field } from "@/components/ui/field";
 import { Textarea } from "@/components/ui/textarea";
+import { isDraftWording } from "@/lib/check/text";
 import { applyFixes } from "./text";
 import { SAVED_REPLIES, type FindingView } from "./types";
 
@@ -43,6 +44,8 @@ export function DecisionBar({
   const agreed = findings.filter((finding) => finding.status === "agreed");
   const dismissed = findings.filter((finding) => finding.status === "dismissed").length;
   const manual = applyFixes(text, agreed).manual;
+  /** The pre-filled text holds wording an AI wrote. */
+  const draftWording = agreed.some((finding) => isDraftWording(finding) && !manual.includes(finding.id));
 
   function run(action: () => Promise<ActionResult>) {
     setError(null);
@@ -80,7 +83,7 @@ export function DecisionBar({
 
   return (
     <div className="sticky bottom-0 z-10 -mx-4 border-t border-line-strong bg-surface px-4 py-3 shadow-[0_-4px_12px_rgba(23,32,44,0.08)] sm:-mx-6 sm:px-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 sm:gap-3">
         <div className="text-sm">
           <p className="font-medium text-ink">
             {open} open · {agreed.length} agreed · {dismissed} dismissed
@@ -93,7 +96,7 @@ export function DecisionBar({
                 : "Nothing left to decide on. You can approve."}
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {agreed.length === 0 ? (
             <Button type="button" size="sm" disabled={open > 0 || pending} onClick={() => run(() => approveAction({ assetId, versionId }))}>
               {pending && !dialog ? "Approving…" : "Approve"}
@@ -143,6 +146,7 @@ export function DecisionBar({
             </div>
           ) : null}
           {openWarning}
+          {draftWording ? <p className="text-sm font-medium text-medium">Draft wording: check the facts</p> : null}
           <Field label="Fixed ad text" htmlFor="fix-text">
             <Textarea id="fix-text" rows={12} required value={fixText} onChange={(e) => setFixText(e.target.value)} />
           </Field>
