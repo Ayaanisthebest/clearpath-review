@@ -2,6 +2,7 @@ import { asc } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
 import { getPartnerTrackRecords, getRulesWithUsage, type PartnerTrackRecord } from "@/lib/queries";
+import { getQuality, getStatRows, startOfDay, type Quality, type StatDecision } from "@/lib/reviewer-stats";
 import type { AssetState } from "@/lib/types";
 
 /** Dashboard numbers (SPEC section 8), all computed from the tables and the audit events. */
@@ -35,7 +36,58 @@ export type DashboardMetrics = {
   withMarketingMs: number;
   topRules: { id: string; name: string; timesFlagged: number; timesDismissed: number; dismissRate: number | null }[];
   partners: PartnerTrackRecord[];
+  throughput: Throughput;
 };
+
+export type Throughput = {
+  /** Reviewers with at least one decision in the last 30 days: the divisor for both rates. */
+  reviewers: number;
+  last7: PaceWindow;
+  last30: PaceWindow;
+  /**
+   * Working days to clear today's queue at the 30-day team pace, ignoring new arrivals.
+   * Null when the queue is empty or nothing was decided in the window.
+   */
+  daysToClear: number | null;
+  /** Every reviewer together, so that pace is never shown alone. */
+  quality: Quality;
+};
+
+export type PaceWindow = {
+  decisions: number;
+  /** Mondays to Fridays among the calendar days of the window, today included. */
+  workingDays: number;
+  /** decisions / (reviewers × workingDays). Null without a reviewer. */
+  perReviewerPerDay: number | null;
+};
+
+export function paceWindow(decisions: Pick<StatDecision, "at">[], days: number, reviewers: number, now: Date): PaceWindow {
+  const from = startOfDay(now) - (days - 1) * DAY_MS;
+  let workingDays = 0;
+  for (let i = 0; i < days; i++) {
+    const weekday = new Date(from + i * DAY_MS).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) workingDays += 1;
+  }
+  const made = decisions.filter((d) => d.at.getTime() >= from).length;
+  return { decisions: made, workingDays, perReviewerPerDay: reviewers ? made / (reviewers * workingDays) : null };
+}
+
+export function computeThroughput(
+  rows: Awaited<ReturnType<typeof getStatRows>>,
+  queueSize: number,
+  now: Date,
+): Throughput {
+  const from30 = startOfDay(now) - 29 * DAY_MS;
+  const reviewers = new Set(rows.decisions.filter((d) => d.at.getTime() >= from30).map((d) => d.reviewerId));
+  const last30 = paceWindow(rows.decisions, 30, reviewers.size, now);
+  return {
+    reviewers: reviewers.size,
+    last7: paceWindow(rows.decisions, 7, reviewers.size, now),
+    last30,
+    daysToClear: queueSize && last30.decisions ? Math.ceil((queueSize * last30.workingDays) / last30.decisions) : null,
+    quality: getQuality(rows.events, new Set(rows.decisions.map((d) => d.reviewerId)), now),
+  };
+}
 
 function median(values: number[]): number | null {
   if (values.length === 0) return null;
@@ -116,6 +168,7 @@ export async function getDashboardMetrics(now: Date = new Date()): Promise<Dashb
     .map((asset) => ({ ...asset, since: current.get(asset.id)?.since ?? now.getTime() }))
     .sort((a, b) => a.since - b.since);
   const oldest = queue[0];
+  const throughput = computeThroughput(await getStatRows(), queue.length, now);
 
   return {
     approvedLast30Days: recentlyApproved.size,
@@ -149,5 +202,6 @@ export async function getDashboardMetrics(now: Date = new Date()): Promise<Dashb
         dismissRate,
       })),
     partners,
+    throughput,
   };
 }

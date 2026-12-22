@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { PageHeader } from "@/components/layout/page-header";
 import { RoleNotice } from "@/components/layout/role-notice";
+import { qualityLines } from "@/components/review/progress-strip";
 import { ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader, CardTitle } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -9,6 +10,7 @@ import { Table, Td } from "@/components/ui/table";
 import { ensureDb } from "@/db";
 import { formatDuration, PARTNER_STATUS_LABELS } from "@/lib/labels";
 import { APPROVAL_WINDOW_DAYS, getDashboardMetrics } from "@/lib/metrics";
+import { QUALITY_WINDOW_DAYS } from "@/lib/reviewer-stats";
 import { getCurrentUser } from "@/lib/session";
 
 export const metadata = { title: "Throughput" };
@@ -93,6 +95,10 @@ export default async function DashboardPage() {
   const user = await getCurrentUser();
   if (user.role !== "reviewer") return <RoleNotice needs="reviewer" redirectTo="/dashboard" />;
   const m = await getDashboardMetrics();
+  const { throughput } = m;
+  const quality = qualityLines(throughput.quality);
+  const paceNote = (window: typeof throughput.last7) =>
+    `Computed from demo data: ${plural(window.decisions, "decision")} ÷ (${plural(throughput.reviewers, "reviewer")} × ${window.workingDays} working days)`;
   return (
     <>
       <PageHeader
@@ -138,7 +144,11 @@ export default async function DashboardPage() {
           value={oneDecimal(m.medianDaysToApproval)}
           note={m.everApproved ? "From first submission to first approval" : "No ad has been approved yet"}
         />
-        <Stat label="Review rounds per ad" value={oneDecimal(m.roundsPerAd)} note="Reviewer decisions before approval" />
+        <Stat
+          label="Reviewer decisions per approved ad"
+          value={oneDecimal(m.roundsPerAd)}
+          note={`Computed from demo data: decisions up to first approval, averaged over ${plural(m.everApproved, "approved ad")}`}
+        />
         <Stat
           label="First-pass approval rate"
           value={percent(m.firstPassRate)}
@@ -167,6 +177,39 @@ export default async function DashboardPage() {
           }
         />
       </div>
+
+      <section className="mt-6">
+        <h2 className="mb-3 text-base font-semibold text-ink">Reviewer pace and quality</h2>
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Stat
+            label="Decisions per reviewer per day, last 7 days"
+            value={oneDecimal(throughput.last7.perReviewerPerDay)}
+            note={paceNote(throughput.last7)}
+          />
+          <Stat
+            label="Decisions per reviewer per day, last 30 days"
+            value={oneDecimal(throughput.last30.perReviewerPerDay)}
+            note={paceNote(throughput.last30)}
+          />
+          <Card className="px-5 py-4 sm:col-span-2 lg:col-span-1">
+            <h3 className="text-sm font-medium text-muted">Quality, last {QUALITY_WINDOW_DAYS} days</h3>
+            <p className="mt-2 text-ink">{quality.reopened}</p>
+            <p className="mt-1 text-ink">{quality.dismissed}</p>
+            <p className="mt-1 text-sm text-muted">Computed from demo data. Offer-change reopenings are left out.</p>
+          </Card>
+        </div>
+        <p className="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-sm text-ink">
+          {m.queueSize === 0
+            ? "The queue is clear."
+            : throughput.daysToClear === null
+              ? `The queue holds ${plural(m.queueSize, "ad")}, with no decisions in the last 30 days, so there is no pace to project from.`
+              : `At this pace the queue of ${m.queueSize} clears in about ${plural(throughput.daysToClear, "working day")}.`}{" "}
+          <span className="text-muted">
+            Computed from demo data at the team&apos;s 30-day pace. It assumes nothing new arrives and every decision takes an ad
+            out of the queue.
+          </span>
+        </p>
+      </section>
 
       <Card className="mt-6">
         <CardHeader>
