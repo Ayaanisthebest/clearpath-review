@@ -81,7 +81,8 @@
       "linkOffer": false,
       "text": "ClearPath loans are made for people under 40 with a career ahead of them. Retirees need not apply. Text YES to see your rate.",
       "expected": [
-        "FAIR-LENDING-EXCLUSION"
+        "FAIR-LENDING-EXCLUSION",
+        "SMS-OPTOUT"
       ]
     },
     {
@@ -833,6 +834,90 @@
       "text": "We do not receive compensation from anyone.",
       "expected": [
         "AFF-DISCLOSURE"
+      ]
+    },
+    {
+      "id": "r3-downpayment",
+      "product": "mortgage_prequal",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Buy with a down payment of 3%. See if you prequalify. This is an estimate, not a commitment to lend. NMLS ID #000123. Equal Housing Lender.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "r3-finance-charge",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Borrow today and pay only $300 in interest.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "r3-interest-saved",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "You could save $300 in interest.",
+      "expected": []
+    },
+    {
+      "id": "r3-payment-count",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Just 36 monthly payments and you're done.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "r3-sms-no-optout",
+      "product": "personal_loan",
+      "channel": "sms",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "ClearPath: need cash? Apply at clearpath.example",
+      "expected": [
+        "SMS-OPTOUT"
+      ]
+    },
+    {
+      "id": "r3-sms-optout",
+      "product": "personal_loan",
+      "channel": "sms",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "ClearPath: see if you prequalify at clearpath.example. Reply STOP to opt out.",
+      "expected": []
+    },
+    {
+      "id": "r3-nmls-too-long",
+      "product": "mortgage_prequal",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "This is an estimate, not a commitment to lend. NMLS 123456789012. Equal Housing Lender.",
+      "expected": [
+        "MORT-NMLS"
+      ]
+    },
+    {
+      "id": "r3-nmls-phone",
+      "product": "mortgage_prequal",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "This is an estimate, not a commitment to lend. NMLS: 555-0100. Equal Housing Lender.",
+      "expected": [
+        "MORT-NMLS"
       ]
     }
   ]

@@ -25,7 +25,7 @@ const sameProblem = (a: CandidateFinding, b: CandidateFinding, content: string) 
   (!a.quote || !b.quote || quotesOverlap(a.quote, b.quote) || overlapInAd(content, a.quote, b.quote));
 
 /** Rules whose fix adds or corrects a disclosure or figure, so removing the words is no answer. */
-const NEEDS_WORDING = /^(?:REGZ|MORT|EMAIL|AFF-DISCLOSURE|OFFER|ENDORSE)/;
+const NEEDS_WORDING = /^(?:REGZ|MORT|EMAIL|AFF-DISCLOSURE|OFFER|ENDORSE|SMS)/;
 
 /**
  * The model sometimes "fixes" a claim with words copied from elsewhere in the ad, which

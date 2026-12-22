@@ -61,6 +61,7 @@ const NEEDED: Record<string, string> = {
   "OFFER-MATCH": "the figures in the current offer",
   "MORT-NMLS": "the company's NMLS ID",
   "EMAIL-CANSPAM": "the company's real postal address",
+  "SMS-OPTOUT": "the keyword that stops your messages",
   "ENDORSE-TESTIMONIAL": "the typical results and any payment to the person quoted",
 };
 const NEEDED_OTHERWISE = "a detail that is not in the ad or the linked offer";

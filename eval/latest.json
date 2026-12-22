@@ -1,14 +1,14 @@
 {
-  "ranAt": "2026-12-22T20:11:27.079Z",
+  "ranAt": "2026-12-22T20:13:51.558Z",
   "mode": "code rules only",
   "model": null,
   "modelsAnswered": [],
-  "cases": 75,
-  "casesExactlyRight": 75,
+  "cases": 83,
+  "casesExactlyRight": 83,
   "expectedNotScored": 26,
   "aiFailures": [],
   "overall": {
-    "tp": 75,
+    "tp": 82,
     "fp": 0,
     "fn": 0,
     "recall": 1,
@@ -44,7 +44,7 @@
       "precision": 1
     },
     "MORT-NMLS": {
-      "tp": 2,
+      "tp": 4,
       "fp": 0,
       "fn": 0,
       "recall": 1,
@@ -72,7 +72,7 @@
       "precision": 1
     },
     "REGZ-CLOSED-TRIGGER": {
-      "tp": 8,
+      "tp": 11,
       "fp": 0,
       "fn": 0,
       "recall": 1,
@@ -86,6 +86,13 @@
       "precision": 1
     },
     "REGZ-OPEN-TRIGGER": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "SMS-OPTOUT": {
       "tp": 2,
       "fp": 0,
       "fn": 0,

@@ -214,8 +214,26 @@ function findPeriod(text: string): string | null {
   return null;
 }
 
-/** A down payment figure is a trigger term: "3% down", "$5,000 down payment". */
-const DOWN_PAYMENT = new RegExp(String.raw`(?:${WHOLE}\d+(?:\.\d+)?\s?${PCT}|${MONEY}) down\b(?: payment)?`, "i");
+/** A down payment figure is a trigger term: "3% down", "down payment of $5,000". "No down payment" is not. */
+const DOWN_FIGURE = String.raw`(?:${WHOLE}\d+(?:\.\d+)?\s?${PCT}|${MONEY})`;
+const DOWN_PAYMENT = new RegExp(
+  String.raw`${DOWN_FIGURE} down\b(?: payment)?|\bdown ?payments? (?:(?:of|is|as low as|from|starting at) )?(?:(?:just|only) )?${DOWN_FIGURE}`,
+  "i",
+);
+
+/** The amount of a finance charge is a trigger term: "$450 in interest", "a finance charge of $300". */
+const FINANCE_CHARGE = new RegExp(
+  String.raw`\b(?:finance charges?|total interest|interest charges?) (?:(?:of|is|as low as|from) )?(?:(?:just|only) )?${MONEY}|${MONEY} (?:in )?(?:finance charges?|(?:total )?interest)\b`,
+  "i",
+);
+
+/** The first finance charge amount that is not an amount saved: "save $500 in interest". */
+function findFinanceCharge(text: string): string | null {
+  for (const match of text.matchAll(new RegExp(FINANCE_CHARGE, "gi"))) {
+    if (!SAVING_BEFORE.test(text.slice(0, match.index))) return match[0];
+  }
+  return null;
+}
 
 /** An APR with its figure. "Ask us about our APR" does not state one. */
 const STATED_APR = /(?:\d\s?%|\b(?:percent|per cent|pct))\s*(?:intro(?:ductory)?\s+|variable\s+|fixed\s+)?(?:APR|annual percentage rate)|(?:\bAPRs?\b|annual percentage rate)[^!?\n]{0,30}?\d(?:\.\d+)?\s?(?:%|(?:percent|per cent|pct)\b)/i;
@@ -237,7 +255,7 @@ function findPayment(text: string): RegExpExecArray | null {
 
 const regzClosedTrigger: CodeRule = ({ text, offer }) => {
   const period = findPeriod(text);
-  const found = findPayment(text)?.[0] ?? PAYMENT_COUNT.exec(text)?.[0] ?? DOWN_PAYMENT.exec(text)?.[0] ?? period;
+  const found = findPayment(text)?.[0] ?? PAYMENT_COUNT.exec(text)?.[0] ?? DOWN_PAYMENT.exec(text)?.[0] ?? findFinanceCharge(text) ?? period;
   if (!found) return [];
   const trigger = [found];
   const hasApr = STATED_APR.test(text);
@@ -255,7 +273,7 @@ const regzClosedTrigger: CodeRule = ({ text, offer }) => {
     {
       quote: trigger[0],
       missingElement: missing,
-      reason: "The ad states a payment or repayment period but not the full repayment terms and APR.",
+      reason: "The ad states a down payment, payment, finance charge or repayment period but not the full repayment terms and APR.",
       suggestedFix: complete ? `${trigger[0]} (${additions.join(", ")})` : null,
     },
   ];
@@ -426,8 +444,14 @@ const mortPrequalWording: CodeRule = ({ text }) => {
   );
 };
 
+/**
+ * NMLS unique identifiers are short numbers: 3 to 7 digits here. All zeros, a longer run
+ * and the start of a phone number are not one.
+ */
+const NMLS_ID = /\bNMLSR?\b[\s#:.]*(?:(?:unique )?(?:ID|identifier|No|number)\b[\s#:.]*)?(?!0+(?!\d))\d{3,7}(?![\d]|[-.,]\d)/i;
+
 const mortNmls: CodeRule = ({ text }) =>
-  /\bNMLS\b[\s#:.]*(?:(?:ID|No|number)[\s#:.]*)?(?!0+(?!\d))\d{3,}/i.test(text)
+  NMLS_ID.test(text)
     ? []
     : absent("NMLS ID", "The ad does not show ClearPath's NMLS ID.", "NMLS ID #000123");
 
@@ -459,6 +483,13 @@ const emailCanSpam: CodeRule = ({ text }) => {
     .join(" ");
   return [...refusals, ...absent(missing, `The email is missing: ${missing.toLowerCase()}.`, fix)];
 };
+
+const SMS_OPT_OUT = /\b(?:reply|text|send)\s+["“'‘]?(?:STOP(?:ALL)?|QUIT|END|CANCEL|UNSUBSCRIBE|REVOKE|OPT[\s-]?OUT)\b|\bSTOP\s+to\s+(?:opt[\s-]?out|cancel|unsubscribe|stop|end|quit)\b/i;
+
+const smsOptOut: CodeRule = ({ text }) =>
+  SMS_OPT_OUT.test(text) && !NO_OPT_OUT.test(text)
+    ? []
+    : absent("Opt-out instruction", "The text message does not say how to stop receiving messages.", "Reply STOP to opt out.");
 
 // "Sponsored" counts as a label or a statement, not as an adjective ("sponsored athletes").
 const AFFILIATE_DISCLOSURE = /\badvertiser disclosure\b|\bwe(?: are|'re|’re| may be) (?:paid|compensated)\b|\bwe (?:may )?(?:earn|receive|get) (?:a |an )?(?:commission|compensation|fee|payment)\b|\bis (?:paid|compensated) by\b|\b(?:receives?|earns?|gets?) (?:a |an )?(?:(?:referral |affiliate )?(?:compensation|commission)s?|(?:referral|affiliate|advertising) fees?)\b|\b(?:receives?|earns?|gets?) (?:a |an )?(?:fee|payment)s? from (?:ClearPath|(?:the |our )?(?:lenders?|partners?))\b|\b(?:ClearPath(?: Financial)?|(?:the |our )?(?:lenders?|partners?|advertisers?)|they) (?:may )?(?:pays?|compensates?) (?:us|this (?:site|page|publisher))\b|\bpaid partnership\b|(?<=(?:^|[.!?|[(\n])\s*)sponsored(?=\s*(?:$|[.:|\])\n–—-]|content\b|post\b|listing\b|ad\b|by\b))|\bsponsored (?:by|content|post|listing)\b|\b(?:this|is)\b[^.!?\n]{0,20}?\bsponsored\b|#ad\b|\baffiliate links?\b/gi;
@@ -645,6 +676,7 @@ export const CODE_RULES: Record<string, CodeRule> = {
   "MORT-NMLS": mortNmls,
   "MORT-EHL": mortEhl,
   "EMAIL-CANSPAM": emailCanSpam,
+  "SMS-OPTOUT": smsOptOut,
   "AFF-DISCLOSURE": affDisclosure,
   "OFFER-MATCH": offerMatch,
   "FDIC-MISUSE": fdicMisuse,
