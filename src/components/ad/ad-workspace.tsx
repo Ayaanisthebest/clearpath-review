@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { acceptFixAction, changeProductAction, leaveFindingAction, saveAction, type ActionResult } from "@/app/ads/[id]/actions";
 import { CheckNotice } from "@/components/findings/check-notice";
 import { FindingCard } from "@/components/findings/finding-card";
@@ -35,6 +35,8 @@ export type WorkspaceProps = {
   /** How many rules a new check would run. */
   ruleCount: number;
   fixedCount: number;
+  /** True while the current version is the one the reviewer last decided on. */
+  sentBackAsIs: boolean;
   /** The reviewer's offered fix, while the state is fix_offered. */
   offer: { fixText: string; note: string | null; reviewer: string; editedSince: boolean } | null;
   /** The note that came with "Request changes". */
@@ -64,6 +66,12 @@ export function AdWorkspace(props: WorkspaceProps) {
   const [busy, setBusy] = useState<"check" | "other" | null>(null);
   const [pending, startTransition] = useTransition();
   const fileInput = useRef<HTMLInputElement>(null);
+  const editorCard = useRef<HTMLDivElement>(null);
+  const [showMe, setShowMe] = useState(false);
+  // "Edit this ad" and "Edit it myself" sit far above the editor on a phone, so go to it.
+  useEffect(() => {
+    if (showMe) editorCard.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [showMe]);
 
   // Draft and changes requested are editable at once; the others ask first.
   const editable = state === "draft" || state === "changes_requested" || ((state === "fix_offered" || state === "approved") && editing);
@@ -137,6 +145,14 @@ export function AdWorkspace(props: WorkspaceProps) {
       ? ` ${openCount} ${openCount === 1 ? "finding is" : "findings are"} still open. You can submit anyway, and the reviewer will see ${openCount === 1 ? "it" : "them"}.`
       : "";
 
+  const nextStep =
+    state === "draft" && props.check
+      ? "Fix what you can, then submit to Compliance."
+      : state === "changes_requested" && props.sentBackAsIs && !dirty
+        ? "Change the ad to deal with the reviewer's note, then resubmit. An unchanged ad can't be sent back."
+        : getNextStep(state, role);
+  const asIs = state === "changes_requested" && props.sentBackAsIs && !dirty;
+
   return (
     <div className="space-y-5">
       <StatusBanner
@@ -145,17 +161,17 @@ export function AdWorkspace(props: WorkspaceProps) {
         detail={
           sendingOwn
             ? state === "approved"
-              ? `You are editing an approved ad. Saving a change withdraws the approval.${props.expiryNotice ? ` ${props.expiryNotice}.` : ""}`
+              ? `You are editing an approved ad. Change the text, then save. Saving withdraws the approval.${props.expiryNotice ? ` ${props.expiryNotice}.` : ""}`
               : "You are writing your own version. Submit it to Compliance, or accept the reviewer's wording below."
             : appliedCount > 0 && (state === "draft" || state === "changes_requested")
             ? `${appliedText} ${primaryLabel} checks your draft again first.${warning}`
             : !text.trim() && state === "draft" && !dirty
             ? "No checks ran, because no text was read from your file. Type the ad's words and re-check, or submit it for a full human review."
-            : warning || dirty
-            ? `${getNextStep(state, role)}${dirty ? " Your edits are saved and checked when you submit." : warning}`
+            : dirty
+            ? `${nextStep} Your edits are saved and checked when you submit.`
             : props.expiryNotice
-              ? `${getNextStep(state, role)} ${props.expiryNotice}.`
-              : undefined
+              ? `${nextStep} ${props.expiryNotice}.`
+              : `${nextStep}${asIs ? "" : warning}`
         }
       >
         {primary}
@@ -190,6 +206,7 @@ export function AdWorkspace(props: WorkspaceProps) {
                 onClick={() => {
                   setWarnEdit(false);
                   setEditing(true);
+                  setShowMe(true);
                 }}
               >
                 Edit this ad
@@ -225,7 +242,14 @@ export function AdWorkspace(props: WorkspaceProps) {
                 Accept fix and approve
               </Button>
               {!editing ? (
-                <Button type="button" variant="secondary" onClick={() => setEditing(true)}>
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={() => {
+                    setEditing(true);
+                    setShowMe(true);
+                  }}
+                >
                   Edit it myself instead
                 </Button>
               ) : null}
@@ -235,7 +259,7 @@ export function AdWorkspace(props: WorkspaceProps) {
       ) : null}
 
       <div className="grid gap-5 lg:grid-cols-2 lg:items-start">
-        <div className="min-w-0 space-y-4">
+        <div ref={editorCard} className="min-w-0 scroll-mt-4 space-y-4">
           <Card>
             <CardHeader className="flex flex-wrap items-center justify-between gap-3">
               <CardTitle>{showEditor ? "Edit the ad" : "Your ad"}</CardTitle>

@@ -137,6 +137,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                 }
                 ruleCount={rules.filter((rule) => ruleApplies(rule, asset)).length}
                 fixedCount={fixedCount}
+                sentBackAsIs={currentVersion.id === detail.lastReviewedVersion?.id}
                 offer={
                   offered?.fixText
                     ? {
