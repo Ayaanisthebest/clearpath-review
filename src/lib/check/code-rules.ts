@@ -187,8 +187,23 @@ const REPAYMENT_PERIOD = new RegExp(
   "i",
 );
 
+// "We saved buyers $400 a month" is a savings claim, not a payment on a loan.
+const SAVING_BEFORE = /\b(?:sav(?:e|es|ed|ing|ings)|earn(?:s|ed)?)\b(?:(?!\bpay)[^.!?,;:\n]){0,40}$/i;
+const SAVING_AFTER = /^\s*(?:in )?savings?\b/i;
+
+/** The first payment amount that is not an amount saved. */
+function findPayment(text: string): RegExpExecArray | null {
+  for (const match of text.matchAll(new RegExp(PAYMENT_AMOUNT, "gi"))) {
+    const saved =
+      match[0].startsWith("$") &&
+      (SAVING_BEFORE.test(text.slice(0, match.index)) || SAVING_AFTER.test(text.slice(match.index + match[0].length)));
+    if (!saved) return match;
+  }
+  return null;
+}
+
 const regzClosedTrigger: CodeRule = ({ text, offer }) => {
-  const trigger = PAYMENT_AMOUNT.exec(text) ?? PAYMENT_COUNT.exec(text) ?? REPAYMENT_PERIOD.exec(text);
+  const trigger = findPayment(text) ?? PAYMENT_COUNT.exec(text) ?? REPAYMENT_PERIOD.exec(text);
   if (!trigger) return [];
   const hasApr = APR.test(text);
   const hasTerm = REPAYMENT_PERIOD.test(text) || PAYMENT_COUNT.test(text);
@@ -275,7 +290,7 @@ const udaapGuaranteed: CodeRule = ({ text }) =>
   matchSentences(
     text,
     [
-      /\bguarantee(?:d)? (?:loan |credit )?approval\b/i,
+      /\bguarantee(?:d|s)? (?:you |your )?(?:loan |credit )?approval\b/i,
       /\bapproval (?:is )?guaranteed\b/i,
       /\byou(?:'re|’re| are) guaranteed\b/i,
       /\beveryone(?:'s|’s| is| gets)? approved\b/i,

@@ -12,7 +12,8 @@
     "verify:foundation": "tsx scripts/verify-foundation.ts",
     "verify:check": "tsx scripts/verify-check.ts",
     "verify:admin": "tsx scripts/verify-admin.ts",
-    "verify:review": "tsx scripts/verify-review.ts"
+    "verify:review": "tsx scripts/verify-review.ts",
+    "eval": "tsx scripts/eval.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.24.0",

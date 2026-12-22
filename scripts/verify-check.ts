@@ -168,6 +168,10 @@ async function main() {
       quotesFor("You're pre-approved for up to $40k today.", "personal_loan", "UDAAP-PREAPPROVED")[0][1],
       "See if you prequalify for up to $40k.",
     );
+    assert.deepEqual(quotesFor("We saved 312 buyers an average of $400 a month.", "mortgage_prequal", "REGZ-CLOSED-TRIGGER"), []);
+    assert.deepEqual(quotesFor("That is $150 a month in savings.", "personal_loan", "REGZ-CLOSED-TRIGGER"), []);
+    one("Save time, pay $189 a month.", "personal_loan", "REGZ-CLOSED-TRIGGER", "$189 a month");
+    one("We can guarantee you approval.", "personal_loan", "UDAAP-GUARANTEED", "We can guarantee you approval.");
     assert.deepEqual(quotesFor("Spend $10,000% of nothing.", "credit_card", "REGZ-INTRO-RATE"), []);
   }
   ok("code rule quotes start and end on word boundaries, around commas, $, % and line breaks");

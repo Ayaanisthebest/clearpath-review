@@ -1,0 +1,118 @@
+{
+  "ranAt": "2026-12-22T03:43:01.102Z",
+  "mode": "code rules only",
+  "model": null,
+  "modelsAnswered": [],
+  "cases": 24,
+  "casesExactlyRight": 24,
+  "expectedNotScored": 23,
+  "aiFailures": [],
+  "overall": {
+    "tp": 33,
+    "fp": 0,
+    "fn": 0,
+    "recall": 1,
+    "precision": 1
+  },
+  "perRule": {
+    "AFF-DISCLOSURE": {
+      "tp": 4,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "EMAIL-CANSPAM": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "FDIC-MISUSE": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "MORT-EHL": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "MORT-NMLS": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "MORT-PREQUAL-WORDING": {
+      "tp": 3,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "OFFER-MATCH": {
+      "tp": 5,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "REGZ-APR-TERM": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "REGZ-CLOSED-TRIGGER": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "REGZ-INTRO-RATE": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "REGZ-OPEN-TRIGGER": {
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "SYS-INJECTION": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "UDAAP-GUARANTEED": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    },
+    "UDAAP-PREAPPROVED": {
+      "tp": 2,
+      "fp": 0,
+      "fn": 0,
+      "recall": 1,
+      "precision": 1
+    }
+  },
+  "mistakes": []
+}
