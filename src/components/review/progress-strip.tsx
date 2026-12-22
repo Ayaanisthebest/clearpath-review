@@ -18,9 +18,9 @@ export function qualityLines(quality: Quality): { reopened: string; dismissed: s
   };
 }
 
-function Block({ title, children }: { title: string; children: ReactNode }) {
+function Block({ title, className = "", children }: { title: string; className?: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 px-4 py-3">
+    <div className={`min-w-0 border-line px-4 py-3 ${className}`}>
       <h3 className="text-sm font-medium text-muted">{title}</h3>
       {children}
     </div>
@@ -34,15 +34,15 @@ export function ProgressStrip({ progress }: { progress: ReviewerProgress }) {
   return (
     <section
       aria-label="Your progress"
-      className="grid divide-y divide-line rounded-lg border border-line bg-surface md:grid-cols-3 md:divide-x md:divide-y-0"
+      className="grid grid-cols-2 rounded-lg border border-line bg-surface md:grid-cols-3"
     >
       <Block title="Your decisions">
         <p className="mt-0.5 text-ink">
           <span className="text-2xl font-semibold tabular-nums">{decisionsToday}</span> today
-          <span className="ml-3 text-sm text-muted">{decisionsThisWeek} this week</span>
+          <span className="block text-sm text-muted">{decisionsThisWeek} this week</span>
         </p>
       </Block>
-      <Block title="Cleared from the queue today">
+      <Block title="Cleared from the queue today" className="border-l">
         <p className="mt-0.5 text-ink">
           <span className="text-2xl font-semibold tabular-nums">{clearedToday}</span> {clearedToday === 1 ? "ad" : "ads"}
         </p>
@@ -66,7 +66,7 @@ export function ProgressStrip({ progress }: { progress: ReviewerProgress }) {
           <p className="mt-1 text-sm text-muted">Nothing was waiting at the start of the day.</p>
         )}
       </Block>
-      <Block title={`Quality, last ${QUALITY_WINDOW_DAYS} days`}>
+      <Block title={`Quality, last ${QUALITY_WINDOW_DAYS} days`} className="col-span-2 border-t md:col-span-1 md:border-l md:border-t-0">
         <p className="mt-0.5 text-sm text-ink">{quality.reopened}</p>
         <p className="mt-1 text-sm text-ink">{quality.dismissed}</p>
         <p className="mt-1 text-xs text-muted">Reopenings after an offer change are left out. Days are UTC.</p>
