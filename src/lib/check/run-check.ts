@@ -42,6 +42,7 @@ import {
 import { needsAi, sentToAi } from "./checkers";
 import { isCodeRule, runCodeRules } from "./code-rules";
 import { takeAiCheck } from "./limits";
+import { withoutInventedFacts } from "./facts";
 import { findQuote, quotesOverlap } from "./text";
 import { INJECTION_RULE_ID, injectionFinding, verifyFindings } from "./verify";
 
@@ -101,7 +102,8 @@ function codeText(text: string, extracted: string): string {
 }
 
 function codeFindings(data: Loaded, text: string): CandidateFinding[] {
-  return runCodeRules({ text, product: data.asset.product, offer: data.offer?.terms ?? null }, data.rules);
+  const offer = data.offer?.terms ?? null;
+  return runCodeRules({ text, product: data.asset.product, offer }, data.rules).map((f) => withoutInventedFacts(f, text, offer));
 }
 
 function cacheKey(data: Loaded, input: AiInput, provider: AiProvider): string {
@@ -452,7 +454,7 @@ export async function runCheck(versionId: string, options: CheckOptions = {}): P
   if (ai.status !== "ai_unavailable") {
     const supplied = rules.filter((rule) => sentToAi(rule.id));
     const verified = verifyFindings(ai.result.findings, supplied, readable, code);
-    candidates.push(...verified.findings);
+    candidates.push(...verified.findings.map((f) => withoutInventedFacts(f, readable, data.offer?.terms ?? null)));
     if (ai.result.injection_suspected) {
       injected = true;
       const extra = injectionFinding(ai.result.injection_quote, readable, code);

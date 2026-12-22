@@ -442,6 +442,32 @@ async function main() {
   }
   ok("wording rules: sent to the AI, merged with code findings, not passed without it");
 
+  // Suggested fixes may not invent facts
+  {
+    const { withoutInventedFacts } = await import("../src/lib/check/facts");
+    const offer = offers.find((o) => o.product === "personal_loan")!.terms;
+    const ad = "No hidden fees, ever. The lowest rates in America.";
+    const fixOf = (suggestedFix: string, origin: "ai" | "code" = "ai") =>
+      withoutInventedFacts({ ruleId: "X", origin, severity: "high", quote: "x", missingElement: null, reason: "Why.", suggestedFix }, ad, offer);
+    for (const bad of [
+      "Based on a Q1 rate comparison of major lenders, we offer highly competitive rates.",
+      "Offer ends 31 March 2027.",
+      "Origination fee of 1%-6% is deducted from your loan proceeds.",
+      "Low fixed rates with transparent terms.",
+      "Rated best by Forbes readers.",
+      "Save five hundred dollars.",
+    ]) {
+      const out = fixOf(bad);
+      assert.equal(out.suggestedFix, null, bad);
+      assert.match(out.reason, /Needs a fact only you have:/);
+    }
+    for (const good of ["An origination fee of 0% to 6% applies.", "Low rates for qualified borrowers.", "Rates depend on your credit history."]) {
+      assert.equal(fixOf(good).suggestedFix, good);
+    }
+    assert.equal(fixOf("NMLS ID #000123", "code").suggestedFix, null, "a licence number is not invented by a code rule either");
+  }
+  ok("suggested fixes with figures, dates or sources nobody gave are dropped");
+
   // PDF page counting
   const page = "<< /Type /Page >>";
   assert.equal(countPdfPages(Buffer.from(`%PDF-1.4\n<< /Type /Pages /Count 1 >> ${page}`)), 1);
