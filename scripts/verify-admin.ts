@@ -21,7 +21,8 @@ async function main() {
   const memory = await import("../src/lib/rules/memory");
   const { saveOffer } = await import("../src/app/offers/save-offer");
   const { getDashboardMetrics } = await import("../src/lib/metrics");
-  const { WorkflowError } = await import("../src/lib/workflow");
+  const w = await import("../src/lib/workflow");
+  const { WorkflowError } = w;
 
   await ensureDb();
   await resetDatabase(db);
@@ -140,6 +141,35 @@ async function main() {
   }
   console.log("offer change: ok,", saved.reopened.length, "ads reopened and flagged OFFER-MATCH");
   assert.equal((await getDashboardMetrics()).queueSize, queue + saved.reopened.length);
+
+  // Offer change while a fix is waiting to be accepted
+  await resetDatabase(db);
+  const [waiting] = await q.getFixOfferedAssetsForOffer("o_personal_loan")
+    .then(async (found) => (found.length ? found : [await offerAFix()]));
+  async function offerAFix() {
+    const version = (await q.getVersion((await q.getApprovedAssetsForOffer("o_personal_loan"))[0].currentVersionId))!;
+    const { asset } = await w.createAsset({
+      actorId: "u_maya", title: "Waiting fix", product: "personal_loan", channel: "social", audience: "Adults",
+      placement: "Feed", launchDate: "2027-03-01", offerId: "o_personal_loan", contentText: version.contentText,
+    });
+    await w.submitAsset({ assetId: asset.id, actorId: "u_maya" });
+    return w.approveWithFix({ assetId: asset.id, actorId: "u_priya", fixText: `${version.contentText} Terms apply.` });
+  }
+  const changed = await saveOffer({ offerId: "o_personal_loan", actorId: "u_priya", typed: typed({ apr_min: "8.99" }) });
+  const entry = changed.reopened.find((a) => a.id === waiting.id);
+  assert(entry?.fixWithdrawn, "the ad with a waiting fix is in the result");
+  const [moved] = await db.select().from(t.assets).where(eq(t.assets.id, waiting.id));
+  assert.equal(moved.state, "needs_re_review");
+  assert.equal(q.getQueueLane(moved), "re_reviews");
+  const decisions = await q.getDecisionsForAsset(waiting.id);
+  assert.equal(decisions[0].fixStatus, "withdrawn");
+  const events = await q.getEventsForAsset(waiting.id);
+  assert(events.some((e) => e.summary === "Offer changed while a fix was waiting: APR minimum 7.99% → 8.99%"));
+  await assert.rejects(w.acceptFix({ assetId: waiting.id, actorId: moved.submitterId }), WorkflowError);
+  await assert.rejects(w.withdrawOfferedFix({ assetId: waiting.id, actorId: "u_priya", summary: "Again" }), WorkflowError);
+  const run = await q.getLatestCheckRun(moved.currentVersionId);
+  assert(run && run.model === null, "code checks ran again");
+  console.log("offer change with a fix waiting: ok,", waiting.id);
 
   console.log("verify:admin passed");
 }

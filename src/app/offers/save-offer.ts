@@ -2,23 +2,23 @@ import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
 import { runCodeChecksOnly } from "@/lib/check/run-check";
-import { getApprovedAssetsForOffer } from "@/lib/queries";
-import type { OfferTerms } from "@/lib/types";
-import { reopenForReReview, WorkflowError } from "@/lib/workflow";
+import { getApprovedAssetsForOffer, getFixOfferedAssetsForOffer } from "@/lib/queries";
+import type { Asset, OfferTerms } from "@/lib/types";
+import { reopenForReReview, withdrawOfferedFix, WorkflowError } from "@/lib/workflow";
 import { describeChanges, offerSummary, parseTerms, type TermKey } from "./terms";
 
 export type OfferSaveResult = {
   /** Empty when nothing changed. */
   changes: string[];
-  /** The approved ads that now need re-review. */
-  reopened: { id: string; title: string }[];
+  /** The ads that now need re-review. `fixWithdrawn` ones were waiting on an offered fix. */
+  reopened: { id: string; title: string; fixWithdrawn: boolean }[];
   /** Reopened ads whose code checks could not be re-run. */
   uncheckedIds: string[];
 };
 
 /**
- * Saves an offer and sends every approved ad linked to it back for re-review
- * (SPEC section 8). No AI call: only the code checks run again.
+ * Saves an offer and sends every ad linked to it that is approved, or has a fix waiting
+ * to be accepted, back for re-review. No AI call: only the code checks run again.
  */
 export async function saveOffer(input: {
   offerId: string;
@@ -53,28 +53,31 @@ export async function saveOffer(input: {
   const result: OfferSaveResult = { changes: saved.changes, reopened: [], uncheckedIds: [] };
   if (saved.changes.length === 0) return result;
 
-  const summary = `Offer changed: ${saved.changes.join(", ")}`;
-  for (const asset of await getApprovedAssetsForOffer(input.offerId)) {
+  const changed = saved.changes.join(", ");
+  const detail = {
+    reason: "offer_changed",
+    offerId: input.offerId,
+    offerVersion: saved.version,
+    changes: saved.changes,
+  };
+
+  async function sendBack(asset: Asset, fixWithdrawn: boolean) {
+    const move = fixWithdrawn ? withdrawOfferedFix : reopenForReReview;
     let versionId: string;
     try {
-      const reopened = await reopenForReReview({
+      const moved = await move({
         assetId: asset.id,
         actorId: input.actorId,
-        summary,
-        detail: {
-          reason: "offer_changed",
-          offerId: input.offerId,
-          offerVersion: saved.version,
-          changes: saved.changes,
-        },
+        summary: `${fixWithdrawn ? "Offer changed while a fix was waiting" : "Offer changed"}: ${changed}`,
+        detail,
       });
-      versionId = reopened.currentVersionId;
+      versionId = moved.currentVersionId;
     } catch (error) {
-      // Someone else moved it out of approved in the meantime.
-      if (error instanceof WorkflowError) continue;
+      // Someone else moved it on in the meantime.
+      if (error instanceof WorkflowError) return;
       throw error;
     }
-    result.reopened.push({ id: asset.id, title: asset.title });
+    result.reopened.push({ id: asset.id, title: asset.title, fixWithdrawn });
     try {
       await runCodeChecksOnly(versionId);
     } catch (error) {
@@ -83,5 +86,9 @@ export async function saveOffer(input: {
       result.uncheckedIds.push(asset.id);
     }
   }
+
+  // Waiting fixes first: one accepted while we work is then caught as an approved ad.
+  for (const asset of await getFixOfferedAssetsForOffer(input.offerId)) await sendBack(asset, true);
+  for (const asset of await getApprovedAssetsForOffer(input.offerId)) await sendBack(asset, false);
   return result;
 }

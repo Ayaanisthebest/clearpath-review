@@ -644,3 +644,37 @@ export async function reopenForReReview(input: {
     });
   });
 }
+
+/**
+ * fix_offered → needs_re_review, because what the offered wording was judged against has
+ * changed. The fix is marked withdrawn, so it can no longer be accepted. An edit the
+ * submitter saved while the fix was waiting stays as the current version, and is what
+ * the reviewer sees. Run the check on `currentVersionId` next.
+ */
+export async function withdrawOfferedFix(input: {
+  assetId: string;
+  actorId: string | null;
+  summary: string;
+  detail?: EventDetail;
+}): Promise<Asset> {
+  return transact(async (tx) => {
+    if (input.actorId) await loadActor(tx, input.actorId);
+    const asset = await lockAsset(tx, input.assetId);
+    requireState(asset, ["fix_offered"], "There is no fix waiting on this ad.");
+    const decision = await latestOffer(tx, asset.id);
+    await tx.update(t.decisions).set({ fixStatus: "withdrawn" }).where(eq(t.decisions.id, decision.id));
+    const updated = await updateAsset(tx, asset.id, { state: "needs_re_review" });
+    await logEvent(
+      {
+        assetId: asset.id,
+        versionId: asset.currentVersionId,
+        actorId: input.actorId,
+        type: "reopened",
+        summary: input.summary,
+        detail: { ...input.detail, from: asset.state, to: "needs_re_review", decisionId: decision.id },
+      },
+      tx,
+    );
+    return updated;
+  });
+}

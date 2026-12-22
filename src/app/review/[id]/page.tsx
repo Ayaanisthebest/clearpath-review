@@ -114,7 +114,8 @@ export default async function ReviewPage({
           <p>
             <span className="font-medium">Last decision:</span> {DECISION_LABELS[lastDecision.kind]} by{" "}
             {lastDecision.reviewerName}, {formatDateTime(lastDecision.createdAt)}
-            {lastDecision.fixStatus === "declined" ? ". Marketing declined the fix and sent their own edit" : ""}.
+            {lastDecision.fixStatus === "declined" ? ". Marketing declined the fix and sent their own edit" : ""}
+            {lastDecision.fixStatus === "withdrawn" ? ". The offered fix was withdrawn before it was accepted" : ""}.
           </p>
           {lastDecision.note ? <p className="mt-1 text-muted">“{lastDecision.note}”</p> : null}
           {comparison?.reReview.why ? <p className="mt-1 font-medium">{comparison.reReview.why}</p> : null}

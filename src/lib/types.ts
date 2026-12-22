@@ -75,7 +75,7 @@ export type FindingStatus = (typeof FINDING_STATUSES)[number];
 export const DECISION_KINDS = ["approve", "approve_with_fix", "request_changes"] as const;
 export type DecisionKind = (typeof DECISION_KINDS)[number];
 
-export const FIX_STATUSES = ["offered", "accepted", "declined"] as const;
+export const FIX_STATUSES = ["offered", "accepted", "declined", "withdrawn"] as const;
 export type FixStatus = (typeof FIX_STATUSES)[number];
 
 /**

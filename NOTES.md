@@ -56,6 +56,7 @@ They have `model = "seeded-demo"` (`SEEDED_MODEL` in `src/db/seed-story.ts`) bec
 | `approveWithFix(Actor & { fixText, note? }): Promise<Asset>` | Same states to `fix_offered`. `fixText` is the full ad text |
 | `requestChanges(Actor & { note? }): Promise<Asset>` | Same states to `changes_requested`. Needs a note or an agreed finding |
 | `reopenForReReview({ assetId, actorId \| null, summary, detail? }): Promise<Asset>` | `approved` to `needs_re_review` without an edit, for example after an offer change |
+| `withdrawOfferedFix({ assetId, actorId \| null, summary, detail? }): Promise<Asset>` | `fix_offered` to `needs_re_review` when the offer changes. The decision's `fix_status` becomes `withdrawn`, and the event type is `reopened` so the re-review screen shows why. A submitter's saved, unsubmitted edit stays as the current version and is what the reviewer sees |
 | `logEvent({ assetId, versionId?, actorId \| null, type, summary, detail? }, tx?): Promise<void>` | Writes one audit event |
 | `class WorkflowError` | A rule was broken. The message is safe to show |
 
@@ -79,7 +80,7 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 | `getApprovalRecord(assetId): Promise<ApprovalRecord \| null>` | What the current approval covers |
 | `getRulesWithUsage(): Promise<RuleWithUsage[]>` | Rules with guidance, times flagged and dismiss rate |
 | `getOffers(product?): Promise<Offer[]>`, `getOffer(offerId): Promise<Offer \| null>` | Offers |
-| `getApprovedAssetsForOffer(offerId): Promise<Asset[]>` | Ads to reopen when an offer changes |
+| `getApprovedAssetsForOffer(offerId)`, `getFixOfferedAssetsForOffer(offerId)`: `Promise<Asset[]>` | Ads to send back when an offer changes |
 | `getPartnerTrackRecords(): Promise<PartnerTrackRecord[]>`, `getPartnerTrackRecord(partnerId): Promise<PartnerTrackRecord \| null>` | Ads sent and first-pass rate |
 | `getUser(userId): Promise<User \| null>`, `getUsersByIds(ids): Promise<User[]>` | Users |
 
@@ -123,6 +124,7 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 
 ## Deviations and assumptions
 
+- **Check an ad** requires only the ad (text or file). A blank title is taken from the ad's first words, or "Untitled ad" for a file alone; blank audience and placement are stored as "General audience" and "Not specified" (`src/app/submit/defaults.ts`).
 - **Landing page.** SPEC section 8 says both that `/` redirects to `/submit` on a first visit and that `/` shows a landing panel. It shows the panel; the marketer button goes to `/submit`.
 - **Server actions** live in `session-actions.ts`, not `session.ts`, because client components can only import actions from a `"use server"` file.
 - **Extra workflow functions:** `createAsset` and `updateAssetUse`, needed for the first submission and for "product/channel/audience/placement changed".
@@ -166,7 +168,7 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 
 - **Memory** (`src/lib/rules/memory.ts`): functions throw `WorkflowError`, check that `createdBy` is a reviewer, and write no events, so the caller logs `rule_added` or `guidance_added` if the ad's history should show it.
 - **Offer summaries** for the loan and card are written from the terms when an offer is saved. Only the mortgage summary is typed by hand.
-- **Offer changes** reopen approved ads only. An ad with a fix offered before the change can still be accepted with the old figures.
+- **Offer changes** send back approved ads and ads with a fix waiting (`withdrawOfferedFix`). Ads already `with_compliance`, `needs_re_review` or `changes_requested` are not re-checked: their findings are from before the change.
 - **Dashboard definitions.** Median days and rounds per ad run to each ad's first approval; a round is one reviewer decision. Issues fixed before review counts findings fixed before the first submission. Queue means `with_compliance` and `needs_re_review`. Time split runs from state events, including time still running.
 - **Rulebook for submitters** is read-only and does not name the ad a rule came from, which may be another partner's.
 - **Check:** `npm run verify:admin` (throwaway database).

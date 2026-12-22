@@ -6,6 +6,7 @@ import { hasTheBall } from "@/lib/labels";
 import type {
   ApprovalRecord,
   Asset,
+  AssetState,
   AssetVersion,
   AssetVersionSummary,
   AuditEvent,
@@ -424,10 +425,19 @@ export async function getOffer(offerId: string): Promise<Offer | null> {
 
 /** Approved ads linked to an offer: the ones that need re-review when it changes. */
 export async function getApprovedAssetsForOffer(offerId: string): Promise<Asset[]> {
+  return getAssetsForOfferInState(offerId, "approved");
+}
+
+/** Ads whose offered fix has to be withdrawn when an offer changes. */
+export async function getFixOfferedAssetsForOffer(offerId: string): Promise<Asset[]> {
+  return getAssetsForOfferInState(offerId, "fix_offered");
+}
+
+async function getAssetsForOfferInState(offerId: string, state: AssetState): Promise<Asset[]> {
   await ensureDb();
   return db
     .select()
     .from(t.assets)
-    .where(and(eq(t.assets.offerId, offerId), eq(t.assets.state, "approved")))
+    .where(and(eq(t.assets.offerId, offerId), eq(t.assets.state, state)))
     .orderBy(asc(t.assets.title));
 }
