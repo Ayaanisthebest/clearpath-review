@@ -1,42 +1,11 @@
 /** Pure text helpers for the review screen. Safe on the server and in the browser. */
+import { findQuote, wordsKey } from "@/lib/check/text";
 
-const CURLY: Record<string, string> = { "\u2018": "'", "\u2019": "'", "\u201C": '"', "\u201D": '"' };
-
-/** Lower case, straight quotes, single spaces. `map[i]` is where character i came from. */
-function fold(text: string): { folded: string; map: number[] } {
-  let folded = "";
-  const map: number[] = [];
-  let space = false;
-  for (let i = 0; i < text.length; i++) {
-    const char = text[i];
-    if (/\s/.test(char)) {
-      if (space) continue;
-      space = true;
-      folded += " ";
-      map.push(i);
-      continue;
-    }
-    space = false;
-    for (const unit of (CURLY[char] ?? char).toLowerCase()) {
-      folded += unit;
-      map.push(i);
-    }
-  }
-  return { folded, map };
-}
-
-/** Where a quote sits in the text, ignoring case, spacing and quote style. Null if it is not there. */
-export function locateQuote(text: string, quote: string): [number, number] | null {
-  const needle = fold(quote).folded.trim();
-  if (!needle) return null;
-  const { folded, map } = fold(text);
-  const at = folded.indexOf(needle);
-  if (at === -1) return null;
-  return [map[at], map[at + needle.length - 1] + 1];
-}
+/** Where a quote sits in the text, matched as the checks match it. Null if it is not there. */
+export const locateQuote = findQuote;
 
 export function sameQuote(a: string, b: string): boolean {
-  return fold(a).folded.trim() === fold(b).folded.trim();
+  return wordsKey(a) === wordsKey(b);
 }
 
 export type Segment = { text: string; ids: string[] };

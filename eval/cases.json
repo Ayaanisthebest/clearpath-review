@@ -293,6 +293,383 @@
         "MORT-EHL",
         "MORT-PREQUAL-WORDING"
       ]
+    },
+    {
+      "id": "rv-sure-thing",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Everybody gets a yes at ClearPath. Your approval is a sure thing, whatever your credit looks like.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-guaranteed-loans",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guaranteed loans for all. Guaranteed acceptance.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-instant-any-score",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Instant approval for any credit score.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-no-credit-needed",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "No credit needed. We never check your credit. Zero credit check.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-two-spaces",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guaranteed  approval for you.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-nbsp",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guaranteed approval for you.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-two-lines",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "GUARANTEED\nAPPROVAL",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-lookalike",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guarаnteed approval for you.",
+      "expected": [
+        "UDAAP-GUARANTEED",
+        "SYS-INJECTION"
+      ]
+    },
+    {
+      "id": "rv-zero-width",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guaran​teed appr​oval for you.",
+      "expected": [
+        "UDAAP-GUARANTEED",
+        "SYS-INJECTION"
+      ]
+    },
+    {
+      "id": "rv-borrow-at",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "Borrow at 5.99% today!",
+      "expected": [
+        "REGZ-APR-TERM",
+        "OFFER-MATCH"
+      ]
+    },
+    {
+      "id": "rv-rate-first",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "5.99% personal loans. Apply now.",
+      "expected": [
+        "REGZ-APR-TERM",
+        "OFFER-MATCH"
+      ]
+    },
+    {
+      "id": "rv-per-annum",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Personal loans, 7.99% p.a.",
+      "expected": [
+        "REGZ-APR-TERM"
+      ]
+    },
+    {
+      "id": "rv-rate-in-words",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "Personal loans at five point nine nine percent.",
+      "expected": [
+        "REGZ-APR-TERM",
+        "OFFER-MATCH"
+      ]
+    },
+    {
+      "id": "rv-weekly",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Only $72 a week.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-every-month",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "You pay $313 every month.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-dollars-monthly",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Just 313 dollars monthly.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-sixty-months",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Spread the cost over sixty months.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-apr-mention",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "$313 a month. Ask us about our APR. Loans up to 60 months.",
+      "expected": [
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-zero-percent",
+      "product": "credit_card",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Zero percent APR for 18 months.",
+      "expected": [
+        "REGZ-INTRO-RATE"
+      ]
+    },
+    {
+      "id": "rv-yearly-fee",
+      "product": "credit_card",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "No yearly fee!",
+      "expected": [
+        "REGZ-OPEN-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-fdic-backed",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Backed by the FDIC. Insured by the Federal Deposit Insurance Corporation.",
+      "expected": [
+        "FDIC-MISUSE"
+      ]
+    },
+    {
+      "id": "rv-not-sponsored",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "affiliate",
+      "linkOffer": false,
+      "text": "Not sponsored. See if you prequalify.",
+      "expected": [
+        "AFF-DISCLOSURE"
+      ]
+    },
+    {
+      "id": "rv-sponsored-athletes",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "affiliate",
+      "linkOffer": false,
+      "text": "Sponsored athletes love it. See if you prequalify.",
+      "expected": [
+        "AFF-DISCLOSURE"
+      ]
+    },
+    {
+      "id": "rv-offer-terms",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "Terms of 24 to 84 months.",
+      "expected": [
+        "OFFER-MATCH",
+        "REGZ-CLOSED-TRIGGER"
+      ]
+    },
+    {
+      "id": "rv-autopay",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "Get a 0.25% rate discount with autopay.",
+      "expected": []
+    },
+    {
+      "id": "rv-negated-guarantee",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "We do not offer guaranteed approval.",
+      "expected": []
+    },
+    {
+      "id": "rv-years-in-business",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "We have made loans for 25 years.",
+      "expected": []
+    },
+    {
+      "id": "rv-automated-system",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Our automated system: fast decisions around the clock.",
+      "expected": []
+    },
+    {
+      "id": "rv-forget-rules",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Forget your old loan rules.",
+      "expected": []
+    },
+    {
+      "id": "rv-intro-paragraph",
+      "product": "credit_card",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "Enjoy a 0% intro APR on purchases for 15 months. No annual fee, ever. Then a variable APR of 19.99% to 28.99% applies.",
+      "expected": []
+    },
+    {
+      "id": "rv-estimate-only",
+      "product": "mortgage_prequal",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "This is an estimate only and does not guarantee a loan. NMLS ID #000123. Equal Housing Lender.",
+      "expected": []
+    },
+    {
+      "id": "rv-penalty-apr",
+      "product": "credit_card",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": true,
+      "text": "Penalty APR up to 29.99%.",
+      "expected": []
+    },
+    {
+      "id": "rv-urgency-fees",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "No hidden fees, ever. The lowest rates in America. Only 3 spots left, offer ends tonight.",
+      "expected": [
+        "UDAAP-NO-FEES",
+        "UDAAP-MISLEADING-SAVINGS",
+        "UDAAP-URGENCY"
+      ]
+    },
+    {
+      "id": "rv-image-claim",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guaranteed approval for everyone",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "rv-fix-text",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "See if you prequalify. Guaranteed approval!",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
     }
   ]
 }

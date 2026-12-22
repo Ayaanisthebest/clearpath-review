@@ -1,4 +1,5 @@
 /** Checks the model's output against what it was given (SPEC section 7 steps 5 and 6). */
+import { DISGUISE_REASON } from "./code-rules";
 import { findQuote, quotesOverlap } from "./text";
 import type { AiFinding, CandidateFinding, Severity } from "../types";
 
@@ -73,7 +74,7 @@ export function injectionFinding(
   content: string,
   codeFindings: CandidateFinding[],
 ): CandidateFinding | null {
-  if (codeFindings.some((f) => f.ruleId === INJECTION_RULE_ID)) return null;
+  if (codeFindings.some((f) => f.ruleId === INJECTION_RULE_ID && f.reason !== DISGUISE_REASON)) return null;
   const range = quote ? findQuote(content, quote) : null;
   return {
     ruleId: INJECTION_RULE_ID,

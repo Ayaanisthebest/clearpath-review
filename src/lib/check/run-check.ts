@@ -40,7 +40,7 @@ import {
   type CallLimits,
 } from "./ai-check";
 import { needsAi, sentToAi } from "./checkers";
-import { isCodeRule, runCodeRules } from "./code-rules";
+import { DISGUISE_REASON, isCodeRule, runCodeRules } from "./code-rules";
 import { codeCheckFix, describeFinding, markCheckRunning } from "./fix-check";
 import { takeAiCheck } from "./limits";
 import { withoutInventedFacts } from "./facts";
@@ -318,6 +318,9 @@ async function previousFindings(executor: Executor, version: AssetVersion): Prom
   return executor.select().from(t.findings).where(eq(t.findings.versionId, previous.id));
 }
 
+/** An instruction to a reviewer, as opposed to disguised characters under the same rule. */
+const isInjection = (f: CandidateFinding) => f.ruleId === INJECTION_RULE_ID && f.reason !== DISGUISE_REASON;
+
 /** Whether the checker that raised a finding looked for it again. */
 const rechecked = (finding: Finding, input: Save) =>
   (finding.origin === "ai" ? input.aiRan : input.codeRan).has(finding.ruleId);
@@ -459,7 +462,7 @@ async function check(versionId: string, options: CheckOptions): Promise<CheckRun
   const codeRan = new Set(readable.trim() ? allIds.filter(isCodeRule) : []);
   const aiRan = new Set(ai.status === "ok" ? allIds.filter(needsAi) : []);
   const checkedIds = allIds.filter((id) => (!isCodeRule(id) || codeRan.has(id)) && (!needsAi(id) || aiRan.has(id)));
-  let injected = code.some((f) => f.ruleId === INJECTION_RULE_ID);
+  let injected = code.some(isInjection);
   let detail: Record<string, unknown> = {};
 
   if (ai.status !== "ai_unavailable") {
@@ -531,7 +534,7 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     codeRan,
     aiRan: new Set(),
     checkedIds: allIds.filter((id) => (!isCodeRule(id) || codeRan.has(id)) && (!needsAi(id) || earlierAi.has(id))),
-    injectionSuspected: code.some((f) => f.ruleId === INJECTION_RULE_ID) || (last?.injectionSuspected ?? false),
+    injectionSuspected: code.some(isInjection) || (last?.injectionSuspected ?? false),
     startedAt,
     detail: { codeOnly: true },
   });

@@ -105,7 +105,7 @@ export const SEED_RULES: SeedRule[] = [
     description:
       "A promotional card rate must be labelled as introductory, and the ad must say when it ends and what the APR is afterwards, close to the first mention.",
     requirement:
-      'Each promotional rate is labelled "intro" or "introductory", with the period and the go-to APR in the same sentence or the next. A footnote does not count.',
+      'Each promotional rate is labelled "intro" or "introductory", with the period and the go-to APR close to the first mention, in the same paragraph. A footnote does not count.',
     products: ["credit_card"],
     severity: "high",
     checkKind: "code",

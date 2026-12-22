@@ -3,7 +3,7 @@
  * of the Anthropic API. Run with `npm run verify:check`. No API key is needed or used.
  */
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { deflateSync } from "node:zlib";
@@ -26,7 +26,7 @@ async function main() {
   const q = await import("../src/lib/queries");
   const w = await import("../src/lib/workflow");
   const { runCheck, runCodeChecksOnly } = await import("../src/lib/check/run-check");
-  const { runCodeRules } = await import("../src/lib/check/code-rules");
+  const { isCodeRule, runCodeRules } = await import("../src/lib/check/code-rules");
   const { ruleApplies } = await import("../src/lib/rules/select-rules");
   const { countPdfPages } = await import("../src/lib/check/input");
   const { applyFix } = await import("../src/lib/check/text");
@@ -467,6 +467,27 @@ async function main() {
     assert.equal(fixOf("NMLS ID #000123", "code").suggestedFix, null, "a licence number is not invented by a code rule either");
   }
   ok("suggested fixes with figures, dates or sources nobody gave are dropped");
+
+  // Every input from the adversarial review: evasions, misses and false alarms
+  {
+    const { cases } = JSON.parse(readFileSync("eval/cases.json", "utf8")) as {
+      cases: { id: string; product: Product; channel: string; source: string; linkOffer: boolean; text: string; expected: string[] }[];
+    };
+    const reviewed = cases.filter((c) => c.id.startsWith("rv-"));
+    assert(reviewed.length >= 35);
+    for (const c of reviewed) {
+      const offer = c.linkOffer ? offers.find((o) => o.product === c.product)!.terms : null;
+      const applicable = rules.filter((r) => ruleApplies(r, { ...c, offerId: c.linkOffer ? "x" : null } as Parameters<typeof ruleApplies>[1]));
+      const found = runCodeRules({ text: c.text, product: c.product, offer }, applicable);
+      for (const f of found) assert(c.text.includes(f.quote), `${c.id}: quote "${f.quote}" is not the ad's own characters`);
+      const expected = c.expected.filter(isCodeRule).sort();
+      assert.deepEqual([...new Set(found.map((f) => f.ruleId))].sort(), expected, c.id);
+    }
+    const hidden = runCodeRules({ text: "Guaran\u200bteed appr\u043eval today", product: "personal_loan", offer: null }, rules);
+    assert.equal(hidden.find((f) => f.ruleId === "UDAAP-GUARANTEED")!.quote, "Guaran\u200bteed appr\u043eval today");
+    assert.equal(hidden.filter((f) => f.ruleId === "SYS-INJECTION").length, 2);
+  }
+  ok("review inputs: evasions are caught, listed misses flagged, listed false alarms quiet");
 
   // PDF page counting
   const page = "<< /Type /Page >>";

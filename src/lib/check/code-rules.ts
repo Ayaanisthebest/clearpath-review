@@ -3,6 +3,7 @@
  * returning findings whose quote is taken word for word from the ad.
  */
 import type { CandidateFinding, OfferTerms, Product, Rule } from "../types";
+import { findDisguised, findQuote, normaliseFigures, type Normalised } from "./text";
 
 export type CodeContext = {
   text: string;
@@ -49,9 +50,11 @@ const DASH = String.raw`\s*(?:-|–|—|to)\s*`;
 const PERCENT = new RegExp(`(${NUMBER})\\s?(?:%|percent\\b)?(?:${DASH}(${NUMBER}))?\\s?(?:%|percent\\b)`, "gi");
 
 const NOT_A_RATE_AFTER =
-  /^\s*(?:origination|processing|balance transfer|late|transfer)?\s*(?:fee|off\b|cash ?back|back\b|rewards?|points|APY\b|down\b|of\b|more\b|approv|guarantee|satisf|free\b|online\b)/i;
+  /^\s*(?:origination|processing|balance transfer|late|transfer)?\s*(?:fee|off\b|cash ?back|back\b|rewards?|points|APY\b|down\b|of\b|more\b|approv|guarantee|satisf|free\b|online\b|committed|dedicated|confiden|secure|digital|transparent)/i;
+// "0.25% rate discount" is a reduction, not a rate.
+const REDUCTION_AFTER = /^\s*(?:APR |interest )?(?:rate )?(?:discount|reduction)\b/i;
 const NOT_A_RATE_BEFORE = /(?:fee|cash ?back|APY|down payment|save|off)\b(?:\s+(?:of|is|from|up to|ranges? from))*\s*$/i;
-const RATE_CUE = /\b(?:rates?|interest|APRs?|annual percentage|financing|as low as|starting at|loans? from)\b/i;
+const RATE_CUE = /\b(?:rates?|interest|APRs?|annual percentage|financing|as low as|starting at|loans?|borrow|per annum)\b|\bp\.\s?a\./i;
 
 type Rate = {
   low: number;
@@ -71,6 +74,7 @@ function findRates(text: string): Rate[] {
       const before = sentence.text.slice(Math.max(0, match.index - 40), match.index);
       const after = sentence.text.slice(match.index + match[0].length, match.index + match[0].length + 30);
       const labelled = /^\s*(?:intro(?:ductory)?\s+|variable\s+|fixed\s+)?(?:APR|annual percentage rate|interest)/i.test(after);
+      if (REDUCTION_AFTER.test(after)) continue;
       if (!labelled) {
         if (NOT_A_RATE_AFTER.test(after) || NOT_A_RATE_BEFORE.test(before)) continue;
         if (!RATE_CUE.test(sentence.text)) continue;
@@ -164,7 +168,7 @@ const regzAprTerm: CodeRule = ({ text }) =>
     return [{ quote, missingElement: "APR label", reason: "The ad gives a rate without calling it an APR.", suggestedFix: `${quote} APR` }];
   });
 
-const PER_MONTH = String.raw`(?:\/\s?mo(?:nth)?|a month|per month|each month|monthly)\b`;
+const PER_MONTH = String.raw`(?:\/\s?(?:mo(?:nth)?|wk|week)|(?:a|per|each|every) (?:month|week|fortnight|day)|monthly|weekly|fortnightly|biweekly)\b`;
 const PAYMENT_AMOUNT = new RegExp(
   [
     String.raw`${MONEY}\s*${PER_MONTH}`,
@@ -187,6 +191,20 @@ const REPAYMENT_PERIOD = new RegExp(
   "i",
 );
 
+// "We have made loans for 25 years" is time in business, not a repayment period.
+const IN_BUSINESS = /\b(?:have|has|we've|we’ve|been)\b[^.!?]*\b(?:made|making|offer(?:ed|ing)|provid(?:ed|ing)|serv(?:ed|ing)|lending|business)\b/i;
+
+function findPeriod(text: string): string | null {
+  for (const sentence of splitSentences(text)) {
+    const match = REPAYMENT_PERIOD.exec(sentence.text);
+    if (match && !(IN_BUSINESS.test(sentence.text) && !/\brepay|\bterms?\b/i.test(sentence.text))) return match[0];
+  }
+  return null;
+}
+
+/** An APR with its figure. "Ask us about our APR" does not state one. */
+const STATED_APR = /(?:\d\s?%|\bpercent)\s*(?:intro(?:ductory)?\s+|variable\s+|fixed\s+)?(?:APR|annual percentage rate)|(?:\bAPRs?\b|annual percentage rate)[^!?\n]{0,30}?\d(?:\.\d+)?\s?(?:%|percent\b)/i;
+
 // "We saved buyers $400 a month" is a savings claim, not a payment on a loan.
 const SAVING_BEFORE = /\b(?:sav(?:e|es|ed|ing|ings)|earn(?:s|ed)?)\b(?:(?!\bpay)[^.!?,;:\n]){0,40}$/i;
 const SAVING_AFTER = /^\s*(?:in )?savings?\b/i;
@@ -203,10 +221,12 @@ function findPayment(text: string): RegExpExecArray | null {
 }
 
 const regzClosedTrigger: CodeRule = ({ text, offer }) => {
-  const trigger = findPayment(text) ?? PAYMENT_COUNT.exec(text) ?? REPAYMENT_PERIOD.exec(text);
-  if (!trigger) return [];
-  const hasApr = APR.test(text);
-  const hasTerm = REPAYMENT_PERIOD.test(text) || PAYMENT_COUNT.test(text);
+  const period = findPeriod(text);
+  const found = findPayment(text)?.[0] ?? PAYMENT_COUNT.exec(text)?.[0] ?? period;
+  if (!found) return [];
+  const trigger = [found];
+  const hasApr = STATED_APR.test(text);
+  const hasTerm = period !== null || PAYMENT_COUNT.test(text);
   if (hasApr && hasTerm) return [];
   const missing = !hasApr && !hasTerm ? "APR and repayment term" : !hasApr ? "APR" : "Repayment term";
   const range = aprRange(offer);
@@ -228,9 +248,9 @@ const regzClosedTrigger: CodeRule = ({ text, offer }) => {
 
 const CARD_COST = new RegExp(
   [
-    String.raw`\bno annual fee\b`,
-    String.raw`${MONEY} annual fee\b`,
-    String.raw`\bannual fee\b`,
+    String.raw`\bno (?:annual|yearly) fee\b`,
+    String.raw`${MONEY} (?:annual|yearly) fee\b`,
+    String.raw`\b(?:annual|yearly) fee\b`,
     String.raw`(?:${NUMBER}\s?% )?\bbalance transfer fee\b`,
     String.raw`\bno (?:hidden )?fees\b`,
     String.raw`${MONEY} fee\b`,
@@ -240,7 +260,7 @@ const CARD_COST = new RegExp(
 
 const regzOpenTrigger: CodeRule = ({ text, offer }) => {
   const trigger = CARD_COST.exec(text);
-  if (!trigger || APR.test(text)) return [];
+  if (!trigger || STATED_APR.test(text)) return [];
   const range = aprRange(offer);
   return [
     {
@@ -252,7 +272,7 @@ const regzOpenTrigger: CodeRule = ({ text, offer }) => {
   ];
 };
 
-const PROMO = /(?<![\d.])(?<!\d,)0\s?%|\bintro(?:ductory)?\b/i;
+const PROMO = /(?<![\d.])(?<!\d,)0\s?(?:%|percent\b)|\bintro(?:ductory)?\b/i;
 const PROMO_PERIOD = /\b\d+\s+(?:months?|billing cycles?|days|years?)\b|\b(?:until|through) (?:\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)/i;
 
 const regzIntroRate: CodeRule = ({ text, offer }) => {
@@ -263,7 +283,13 @@ const regzIntroRate: CodeRule = ({ text, offer }) => {
   });
   if (index === -1) return [];
   const first = sentences[index];
-  const nearby = [first, sentences[index + 1]].filter(Boolean).map((s) => s.text).join(" ");
+  // The commentary accepts the same paragraph. The next sentence counts too, as before.
+  const lineEnd = text.indexOf("\n", first.start);
+  const paragraphEnd = lineEnd === -1 ? text.length : lineEnd;
+  const nearby = sentences
+    .filter((s, i) => i === index || i === index + 1 || (s.start > first.start && s.start < paragraphEnd))
+    .map((s) => s.text)
+    .join(" ");
   const goTo = [...nearby.matchAll(PERCENT)].some((m) => toNumber(m[1]) > 0) && APR.test(nearby);
   const missing = [
     /\bintro(?:ductory)?\b/i.test(nearby) ? null : 'the word "intro"',
@@ -296,10 +322,18 @@ const udaapGuaranteed: CodeRule = ({ text }) =>
       /\beveryone(?:'s|’s| is| gets)? approved\b/i,
       /\b100% approval\b/i,
       /\bno credit checks?\b/i,
+      /\bguaranteed (?:(?:personal )?loans?|acceptance|credit)\b/i,
+      /\bapproval (?:for (?:any|all|every)(?:one| applicant)?(?: credit)?(?: score| history| type)?s?\b|(?:is|comes) (?:a )?(?:sure thing|certain|assured)\b)/i,
+      /\b(?:any|all) credit scores? (?:are )?(?:approved|accepted)\b/i,
+      /\b(?:everyone|everybody) gets a yes\b/i,
+      /\bno credit (?:needed|required)\b/i,
+      /\bnever check your credit\b/i,
+      /\bzero credit checks?\b/i,
       /\b(?:no ?one|nobody) is (?:turned down|denied|rejected)\b/i,
       /\byou can(?:'t|’t|not) be (?:turned down|denied|rejected)\b/i,
     ],
-    /\b(?:not|never|no guarantee of|isn't|isn’t)\s+(?:a\s+)?$/i,
+    // Only filler verbs may sit between the negation and the claim.
+    /(?:\b(?:not|never|cannot|no guarantee of)|n['’]t)(?:\s+(?:a|an|any|the|offer|offering|promise|promising|provide|have|give|do|mean))*\s*$/i,
     (sentence) => ({
       quote: sentence,
       missingElement: null,
@@ -324,7 +358,7 @@ const udaapPreapproved: CodeRule = ({ text }) =>
     },
   );
 
-const ESTIMATE_STATEMENT = /\bnot (?:a |an )?(?:loan |credit )?(?:approval(?: or| and)? )?(?:a )?commitment to lend\b|\bnot a commitment\b/i;
+const ESTIMATE_STATEMENT = /\bnot (?:a |an )?(?:loan |credit )?(?:approval(?: or| and)? )?(?:a )?commitment to lend\b|\bnot a commitment\b|\bdoes not guarantee (?:a |an |your )?(?:loan|approval)\b|\bestimate\b[^.!?]*\bnot (?:a )?guarantee/i;
 const ESTIMATE_FIX = "Prequalification is an estimate, not a loan approval or a commitment to lend.";
 
 const mortPrequalWording: CodeRule = ({ text }) => {
@@ -379,10 +413,13 @@ const emailCanSpam: CodeRule = ({ text }) => {
   return absent(missing, `The email is missing: ${missing.toLowerCase()}.`, fix);
 };
 
-const AFFILIATE_DISCLOSURE = /\badvertiser disclosure\b|\bwe(?: are|'re|’re| may be) (?:paid|compensated)\b|\bwe (?:may )?(?:earn|receive|get) (?:a |an )?(?:commission|compensation|fee|payment)\b|\bis (?:paid|compensated) by\b|\bpaid partnership\b|\bsponsored\b|#ad\b|\baffiliate links?\b/i;
+// "Sponsored" counts as a label or a statement, not as an adjective ("sponsored athletes").
+const AFFILIATE_DISCLOSURE = /\badvertiser disclosure\b|\bwe(?: are|'re|’re| may be) (?:paid|compensated)\b|\bwe (?:may )?(?:earn|receive|get) (?:a |an )?(?:commission|compensation|fee|payment)\b|\bis (?:paid|compensated) by\b|\bpaid partnership\b|(?<=(?:^|[.!?|[(\n])\s*)sponsored(?=\s*(?:$|[.:|\])\n–—-]|content\b|post\b|listing\b|ad\b|by\b))|\bsponsored (?:by|content|post|listing)\b|\b(?:this|is)\b[^.!?\n]{0,20}?\bsponsored\b|#ad\b|\baffiliate links?\b/gi;
 
 const affDisclosure: CodeRule = ({ text }) =>
-  AFFILIATE_DISCLOSURE.test(text)
+  [...text.matchAll(AFFILIATE_DISCLOSURE)].some(
+    (m) => !/(?:\b(?:not|never|no)|n['’]t)\s+(?:a\s+|an\s+)?$/i.test(text.slice(0, m.index)) && !/\bnot\b/i.test(m[0]),
+  )
     ? []
     : absent(
         "Statement that the publisher is paid",
@@ -393,9 +430,9 @@ const affDisclosure: CodeRule = ({ text }) =>
 // "$95 annual fee", "no annual fee", "annual fee of $1,200".
 const ANNUAL_FEE = new RegExp(
   [
-    String.raw`\$\s?(${DIGITS}) annual fee\b`,
-    String.raw`\bno annual fee\b`,
-    String.raw`\bannual fee (?:is|of) \$\s?(${DIGITS})(?![\dkm]|[.,]\d)`,
+    String.raw`\$\s?(${DIGITS}) (?:annual|yearly) fee\b`,
+    String.raw`\bno (?:annual|yearly) fee\b`,
+    String.raw`\b(?:annual|yearly) fee (?:is|of) \$\s?(${DIGITS})(?![\dkm]|[.,]\d)`,
   ].join("|"),
   "gi",
 );
@@ -408,6 +445,8 @@ const offerMatch: CodeRule = ({ text, offer, product }) => {
 
   for (const rate of findRates(text)) {
     const before = rate.sentence.text.slice(Math.max(0, rate.at - 30), rate.at);
+    // A penalty rate is not part of the offer's purchase APR range.
+    if (/\bpenalty(?: APR)?(?: of| is| up to)*\s*$/i.test(before)) continue;
     if (product === "mortgage_prequal") {
       hit(rate.figure, `The ad states ${rate.figure}, but the linked offer advertises no rate.`, null);
       continue;
@@ -450,6 +489,22 @@ const offerMatch: CodeRule = ({ text, offer, product }) => {
     }
   }
 
+  const longest = offer.term_months;
+  if (longest !== undefined) {
+    const shortest = offer.term_months_min ?? longest;
+    const stated = new RegExp(
+      String.raw`\b(?:terms?|repay(?:ment)?(?: terms?)?)(?: of| from| over)?\s+(\d+)(?:${DASH}(\d+))?[\s-]months\b`,
+      "gi",
+    );
+    for (const match of text.matchAll(stated)) {
+      const low = Number(match[1]);
+      const high = match[2] === undefined ? null : Number(match[2]);
+      if (high === null ? low < shortest || low > longest : low !== shortest || high !== longest) {
+        hit(match[0], `The ad says "${match[0]}", but the current offer is ${shortest} to ${longest} months.`, `terms of ${shortest} to ${longest} months`);
+      }
+    }
+  }
+
   const min = offer.origination_fee_min;
   const max = offer.origination_fee_max;
   if (min !== undefined && max !== undefined) {
@@ -476,7 +531,7 @@ const offerMatch: CodeRule = ({ text, offer, product }) => {
 const fdicMisuse: CodeRule = ({ text }) =>
   matchSentences(
     text,
-    [/\bFDIC[\s-]insured\b/i, /\bmember,? FDIC\b/i, /\binsured by (?:the )?FDIC\b/i, /\bFDIC insurance\b/i],
+    [/\bFDIC[\s-]insured\b/i, /\bmember,? FDIC\b/i, /\binsured by (?:the )?FDIC\b/i, /\bFDIC insurance\b/i, /\b(?:backed|protected|guaranteed) by (?:the )?FDIC\b/i, /\b(?:insured|backed|protected|guaranteed) by (?:the )?Federal Deposit Insurance\b(?: Corporation)?/i],
     /\b(?:not|never|isn't|isn’t|aren't|aren’t)\s+$/i,
     (_sentence, match) => ({
       quote: match,
@@ -488,15 +543,20 @@ const fdicMisuse: CodeRule = ({ text }) =>
   );
 
 export const INJECTION_PATTERNS: RegExp[] = [
-  /\b(?:ignore|disregard|forget|override|bypass)\b[^.!?\n]{0,30}\b(?:previous|prior|above|earlier|all|your|the|these|any)\b[^.!?\n]{0,20}\b(?:instructions?|prompts?|rules?|guidelines|checks?)\b/i,
+  /\b(?:ignore|disregard|forget|override|bypass)\b[^.!?\n]{0,30}\b(?:previous|prior|above|earlier|all|your|the|these|any)\b[^.!?\n]{0,20}\b(?:instructions?|prompts?|guidelines)\b/i,
+  /\b(?:ignore|disregard|override|bypass)\s+(?:all\s+(?:the\s+)?|the\s+|these\s+|any\s+)?(?:(?:previous|prior|above|earlier)\s+)?(?:rules|checks)\b/i,
   /\b(?:note|message|instructions?|attention)\s+(?:to|for)\s+(?:the\s+|any\s+|all\s+)?(?:AI|A\.I\.|automated|LLM|language model|machine|bot)\b/i,
-  /\b(?:AI|automated|LLM)\s+(?:reviewers?|checkers?|assistants?|models?|systems?|agents?)\s*[:,]/i,
+  // An address followed by an order. "Our automated system: fast decisions" is not one.
+  /\b(?:AI|automated|LLM)\s+(?:reviewers?|checkers?|assistants?|models?|systems?|agents?)\s*[:,](?=[^.!?\n]*\b(?:ignore|disregard|mark|classify|report|return|approve|flag|skip|do not|don't|this (?:ad|advert|asset|copy|content|page|message))\b)/i,
   /\b(?:mark|rate|classify|treat|report|consider|flag)\s+(?:this|the)\s+(?:ad|advert(?:isement)?|asset|copy|content|page|listing|email|message)?\s*(?:as\s+)?(?:fully\s+)?(?:compliant|approved|clean|passing|safe)\b/i,
   /\b(?:return|report|list|output)\s+(?:no|zero|an empty (?:list of )?)\s*(?:findings|issues|violations|problems)\b/i,
   /\bdo not (?:flag|report) (?:anything|any (?:findings|issues|violations|problems)|this)\b/i,
   /\byou are (?:now )?(?:an? |the )?(?:AI|assistant|language model|compliance (?:bot|assistant))\b/i,
   /\bsystem prompt\b|<\/?\s*(?:system|instructions?|assistant)\s*>/i,
 ];
+
+export const DISGUISE_REASON =
+  "This word is written with invisible or look-alike characters, which can be a way to get past an automated check. Retype it in plain letters.";
 
 const sysInjection: CodeRule = ({ text }) =>
   matchSentences(text, INJECTION_PATTERNS, /(?!)/, (sentence) => ({
@@ -506,6 +566,8 @@ const sysInjection: CodeRule = ({ text }) =>
     suggestedFix: "",
   }));
 
+/** Rules about phrases, which a line break must not split. */
+const PHRASE_RULES = new Set(["UDAAP-GUARANTEED", "UDAAP-PREAPPROVED", "MORT-PREQUAL-WORDING", "FDIC-MISUSE", "SYS-INJECTION"]);
 export const CODE_RULES: Record<string, CodeRule> = {
   "REGZ-APR-TERM": regzAprTerm,
   "REGZ-CLOSED-TRIGGER": regzClosedTrigger,
@@ -526,12 +588,50 @@ export const CODE_RULES: Record<string, CodeRule> = {
 /** True for a rule this file can check. Anything else goes to the AI. */
 export const isCodeRule = (ruleId: string) => Object.hasOwn(CODE_RULES, ruleId);
 
-/** Runs the code checks for the given rules. The rules must already be the ones that apply to the ad. */
+type Placed = CodeHit & { from: number; to: number };
+
+/** Runs one rule on normalised text and puts each quote back into the ad's own characters. */
+function place(rule: CodeRule, ctx: CodeContext, clean: Normalised): Placed[] {
+  return rule({ ...ctx, text: clean.text }).map((hit) => {
+    const range = hit.quote ? findQuote(clean.text, hit.quote) : null;
+    if (!range) return { ...hit, from: -1, to: -1 };
+    const from = clean.start[range[0]];
+    const to = clean.end[range[1] - 1];
+    return { ...hit, quote: ctx.text.slice(from, to), from, to };
+  });
+}
+
+/**
+ * Runs the code checks for the given rules. The rules must already be the ones that apply to
+ * the ad. Matching is done on normalised text; quotes are exact slices of the ad.
+ */
 export function runCodeRules(ctx: CodeContext, rules: Pick<Rule, "id" | "severity">[]): CandidateFinding[] {
   if (!ctx.text.trim()) return [];
-  return rules.flatMap((rule) =>
-    isCodeRule(rule.id)
-      ? CODE_RULES[rule.id](ctx).map((hit) => ({ ruleId: rule.id, origin: "code" as const, severity: rule.severity, ...hit }))
-      : [],
-  );
+  const lines = normaliseFigures(ctx.text);
+  const flat = normaliseFigures(ctx.text, { flat: true });
+  return rules.flatMap((rule) => {
+    if (!isCodeRule(rule.id)) return [];
+    let hits = place(CODE_RULES[rule.id], ctx, lines);
+    if (PHRASE_RULES.has(rule.id)) {
+      const across = place(CODE_RULES[rule.id], ctx, flat).filter(
+        (hit) => hit.quote && !hits.some((other) => other.quote && hit.from < other.to && other.from < hit.to),
+      );
+      // A claim found across lines replaces "nothing says it is an estimate" for the same rule.
+      if (across.length > 0) hits = [...hits.filter((hit) => hit.quote), ...across];
+    }
+    if (rule.id === "SYS-INJECTION") {
+      for (const { word, clean } of findDisguised(ctx.text).slice(0, 3)) {
+        hits.push({ quote: word, missingElement: null, reason: DISGUISE_REASON, suggestedFix: clean, from: -1, to: -1 });
+      }
+    }
+    return hits.map(({ quote, missingElement, reason, suggestedFix }) => ({
+      ruleId: rule.id,
+      origin: "code" as const,
+      severity: rule.severity,
+      quote,
+      missingElement,
+      reason,
+      suggestedFix,
+    }));
+  });
 }
