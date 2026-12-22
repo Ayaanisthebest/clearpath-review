@@ -13,7 +13,6 @@ import { getApprovedLibrary } from "@/lib/library";
 import { getCurrentUser } from "@/lib/session";
 import { CHANNELS, PRODUCTS, type Channel, type Product } from "@/lib/types";
 import { expireApprovals } from "@/lib/workflow";
-import { ReuseWording } from "./reuse-wording";
 
 export const metadata = { title: "Approved ads" };
 
@@ -150,9 +149,9 @@ export default async function ApprovedPage({
                           Open the ad
                         </ButtonLink>
                         {!reviewer && text.trim() ? (
-                          <div className="min-w-0 flex-1 basis-56 [&>div]:flex [&>div]:flex-col [&>div]:items-end">
-                            <ReuseWording text={text} product={PRODUCT_LABELS[covers.product]} channel={CHANNEL_LABELS[covers.channel]} />
-                          </div>
+                          <ButtonLink href={`/submit?from=${asset.id}`} size="sm" variant="secondary">
+                            Reuse this wording
+                          </ButtonLink>
                         ) : null}
                       </div>
                     </CardBody>

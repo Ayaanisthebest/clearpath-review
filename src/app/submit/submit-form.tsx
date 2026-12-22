@@ -20,11 +20,14 @@ export function SubmitForm({
   offers,
   rules,
   defaultLaunchDate,
+  initial,
 }: {
   source: AssetSource;
   offers: { id: string; product: Product; label: string }[];
   rules: Pick<Rule, "id" | "type" | "active" | "products" | "channels" | "appliesToSource">[];
   defaultLaunchDate: string;
+  /** Set when starting from an approved ad. */
+  initial?: { text: string; product: Product; channel: Channel; audience: string; placement: string; offerId: string };
 }) {
   const [state, action] = useActionState(checkAdAction, { error: null });
   const [pending, startTransition] = useTransition();
@@ -37,9 +40,10 @@ export function SubmitForm({
     placement: "",
     launchDate: defaultLaunchDate,
     offerId: "",
+    ...initial,
   });
   // Once the user picks a product, the pasted words no longer change it.
-  const [picked, setPicked] = useState(false);
+  const [picked, setPicked] = useState(initial !== undefined);
   const [fileError, setFileError] = useState<string | null>(null);
   const [sample, setSample] = useState<string | null>(null);
   const [hasFile, setHasFile] = useState(false);
@@ -153,7 +157,7 @@ export function SubmitForm({
             <Input id="launchDate" name="launchDate" type="date" required value={values.launchDate} onChange={set("launchDate")} />
           </Field>
         </div>
-        <details className="rounded-lg border border-line bg-surface px-4 py-3">
+        <details open={initial !== undefined} className="rounded-lg border border-line bg-surface px-4 py-3">
           <summary className="cursor-pointer text-sm font-medium text-ink">
             Details (optional)
             <span className="font-normal text-muted">: title, audience, placement, linked offer</span>

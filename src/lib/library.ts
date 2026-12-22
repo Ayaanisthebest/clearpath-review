@@ -47,6 +47,11 @@ export function matchesSearch(entry: LibraryEntry, q: string): boolean {
     .every((word) => haystack.includes(word));
 }
 
+/** The approved ad to start a new one from, or null if this person may not see it or it is not approved. */
+export async function getReusableAd(user: User, assetId: string): Promise<LibraryEntry | null> {
+  return (await getApprovedLibrary(user)).find((entry) => entry.asset.id === assetId) ?? null;
+}
+
 /**
  * The approved ads this person may see (the same rule as the ad page), newest approval first.
  * Call `expireApprovals()` first so lapsed approvals are not listed.
