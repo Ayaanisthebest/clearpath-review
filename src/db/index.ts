@@ -25,28 +25,68 @@ async function seedIfEmpty(database: Db) {
   if (existing.length === 0) await seedDatabase(database);
 }
 
+/**
+ * Migrates and seeds in one transaction, on one connection, under an advisory lock.
+ * Several server instances can start at once: the first one does the work while the
+ * others wait on the lock and then find nothing to do. A transaction-level lock also
+ * works behind a transaction-mode pooler such as Neon's.
+ *
+ * Drizzle's own `migrate()` runs on whichever connection is free, outside the lock's
+ * transaction, so the same bookkeeping is done here (same table, so `drizzle-kit
+ * migrate` stays compatible).
+ */
+async function setUpPostgres(database: Db) {
+  const { readMigrationFiles } = await import("drizzle-orm/migrator");
+  const migrations = readMigrationFiles({ migrationsFolder: MIGRATIONS_FOLDER });
+  await database.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(${SETUP_LOCK})`);
+    await tx.execute(sql`create schema if not exists drizzle`);
+    await tx.execute(sql`create table if not exists drizzle.__drizzle_migrations (
+      id serial primary key, hash text not null, created_at bigint)`);
+    const [last] = (await tx.execute(
+      sql`select created_at from drizzle.__drizzle_migrations order by created_at desc limit 1`,
+    )) as unknown as { created_at: string }[];
+    for (const migration of migrations) {
+      if (last && Number(last.created_at) >= migration.folderMillis) continue;
+      for (const statement of migration.sql) await tx.execute(sql.raw(statement));
+      await tx.execute(
+        sql`insert into drizzle.__drizzle_migrations (hash, created_at) values (${migration.hash}, ${migration.folderMillis})`,
+      );
+    }
+    await seedIfEmpty(tx as unknown as Db);
+  });
+}
+
+/** Encrypt connections to a remote server, unless the URL says how it wants that done. */
+function sslFor(url: string): { ssl?: "require" } {
+  const { hostname, searchParams } = new URL(url);
+  const local = ["localhost", "127.0.0.1", "[::1]", ""].includes(hostname);
+  return local || searchParams.has("sslmode") || searchParams.has("ssl") ? {} : { ssl: "require" };
+}
+
 async function openPostgres(url: string) {
-  const [{ default: postgres }, { drizzle }, { migrate }] = await Promise.all([
+  const [{ default: postgres }, { drizzle }] = await Promise.all([
     import("postgres"),
     import("drizzle-orm/postgres-js"),
-    import("drizzle-orm/postgres-js/migrator"),
   ]);
-  // prepare: false keeps this working behind a transaction-mode pooler such as Neon's.
-  const client = postgres(url, { prepare: false, max: 5, idle_timeout: 20, onnotice: () => {} });
-  const database = drizzle(client, { schema });
+  // Sized for serverless: each warm instance keeps a few connections to the pooler.
+  const client = postgres(url, {
+    ...sslFor(url),
+    prepare: false, // prepared statements don't survive a transaction-mode pooler
+    max: 3,
+    idle_timeout: 20, // seconds
+    connect_timeout: 15, // allows for a suspended database waking up
+    max_lifetime: 60 * 30,
+    onnotice: () => {},
+  });
+  const database = drizzle(client, { schema }) as unknown as Db;
   try {
-    // Several server instances can start at once: the first one in migrates and seeds
-    // while the others wait on the lock and then find nothing to do.
-    await client.begin(async (lock) => {
-      await lock`select pg_advisory_xact_lock(${SETUP_LOCK})`;
-      await migrate(database, { migrationsFolder: MIGRATIONS_FOLDER });
-      await seedIfEmpty(database as unknown as Db);
-    });
+    await setUpPostgres(database);
   } catch (error) {
     await client.end({ timeout: 1 }).catch(() => {});
     throw error;
   }
-  store.__clearpathDb = database as unknown as Db;
+  store.__clearpathDb = database;
 }
 
 async function openPglite() {
