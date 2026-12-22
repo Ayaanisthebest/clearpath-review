@@ -208,3 +208,9 @@ Results are written to `eval/latest.json`.
 
 - The 26 expected AI findings are left out of both rows.
 - A fair next step is a set of real ads labelled by a compliance reviewer and held back from development.
+
+## Affiliates, approved ads and Excel
+
+- **Partners** (reviewer): each affiliate's ads sent, first-pass rate, most-flagged rules, open and approved ads, and probation with a reason. A probation partner's open ads are high risk, so none is fast-tracked.
+- **Approved**: search approved wording by words in the ad, product, channel, partner or approval code. It shows what each approval covers. Submitters see only their own and can copy wording into a new check.
+- **CSV export** (reviewer): the approved library and the full review log, for the audit trail and for teams that work in Excel. There is no Excel import.

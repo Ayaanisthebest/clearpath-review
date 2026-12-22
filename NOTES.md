@@ -186,3 +186,11 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Outside my area:** the `verify:admin` script in `package.json`.
 - Image or PDF with nothing read (no AI key): both the submitter and the reviewer are told no rule has checked the ad, never "code checks ran".
 - Pasting more than 20,000 characters is no longer cut off silently: the field says how far over it is, and the server refuses it.
+
+## Partners, approved library and exports
+
+- **Partners** (`/partners`, reviewer): `src/lib/partners.ts`. Probation is changed only through `setPartnerStatus`. The queue has no partner check of its own: fast-track needs `risk = low`, and `updateRisk` in `run-check.ts` gives a probation partner's ad `high` when it is checked. So the status change also rewrites the risk of the partner's unapproved ads, and recomputes it from the last check when probation ends.
+- **Probation history.** `events` needs an ad, so the change is logged on every ad of the partner as `details_changed` with `detail.reason = "partner_status"` (no `from`/`to`). The partner can read the reason. A partner with no ads would get no record; a `partner_events` table (or a nullable `events.asset_id`) would fix that.
+- **Approved library** (`/approved`): `src/lib/library.ts`. Who sees what follows `canAccessAsset`, so a marketer sees their own ads and an affiliate their company's. Search filters in memory.
+- **Exports** (`/api/export/approved`, `/api/export/review-log`, reviewer only): streamed CSV. `csvCell` puts an apostrophe before anything a spreadsheet would read as a formula. The review log has one row per decision and one per ad with none.
+- **Check:** build, then `NEXT_DIST_DIR=<dist> npm run verify:partners` (port 3124, throwaway database).
