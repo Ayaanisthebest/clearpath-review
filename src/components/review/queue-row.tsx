@@ -7,7 +7,6 @@ import {
   formatDate,
   formatDuration,
   formatLaunch,
-  getStateLabel,
   PRODUCT_LABELS,
 } from "@/lib/labels";
 import type { AssetListItem, QueueLane } from "@/lib/queries";
@@ -60,7 +59,9 @@ export function QueueRow({
             {formatLaunch(asset.launchDate, now)} ({formatDate(asset.launchDate)})
           </span>
           <span>
-            {waiting ? `${getStateLabel(asset.state, "marketer").replace("Waiting on you: ", "Asked to: ")} · waiting ${since}` : `In queue ${since}`}
+            {waiting
+              ? `${asset.state === "fix_offered" ? "Asked to accept the fix" : "Asked to make changes"} · waiting ${since}`
+              : `In queue ${since}`}
           </span>
         </div>
       </div>

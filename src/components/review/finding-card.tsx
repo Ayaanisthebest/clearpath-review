@@ -63,7 +63,7 @@ export function FindingCard({
       {finding.history ? <p className="mt-1 text-medium">{finding.history}</p> : null}
       <dl className="mt-2 space-y-2 break-words">
         {finding.quote ? (
-          <Item label="In your ad">
+          <Item label="In the ad">
             <q>{finding.quote}</q>
           </Item>
         ) : (

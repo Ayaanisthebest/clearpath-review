@@ -75,8 +75,8 @@ export const STATE_INFO: Record<AssetState, StateInfo> = {
     reviewerLabel: "Needs re-review",
     ball: "reviewer",
     action: "Review changes",
-    nextStep: "Something changed after approval. Check only what is different.",
-    waiting: "Something changed after approval, so Compliance is taking another look.",
+    nextStep: "Something changed since it was last reviewed. Check only what is different.",
+    waiting: "Something changed since the last review, so Compliance is taking another look.",
   },
 };
 
