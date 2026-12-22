@@ -1,14 +1,14 @@
 {
-  "ranAt": "2026-12-22T17:11:33.303Z",
+  "ranAt": "2026-12-22T20:11:27.079Z",
   "mode": "code rules only",
   "model": null,
   "modelsAnswered": [],
-  "cases": 61,
-  "casesExactlyRight": 61,
+  "cases": 75,
+  "casesExactlyRight": 75,
   "expectedNotScored": 26,
   "aiFailures": [],
   "overall": {
-    "tp": 67,
+    "tp": 75,
     "fp": 0,
     "fn": 0,
     "recall": 1,
@@ -16,21 +16,21 @@
   },
   "perRule": {
     "AFF-DISCLOSURE": {
-      "tp": 6,
+      "tp": 7,
       "fp": 0,
       "fn": 0,
       "recall": 1,
       "precision": 1
     },
     "EMAIL-CANSPAM": {
-      "tp": 2,
+      "tp": 3,
       "fp": 0,
       "fn": 0,
       "recall": 1,
       "precision": 1
     },
     "FDIC-MISUSE": {
-      "tp": 3,
+      "tp": 4,
       "fp": 0,
       "fn": 0,
       "recall": 1,
@@ -107,14 +107,14 @@
       "precision": 1
     },
     "UDAAP-GUARANTEED": {
-      "tp": 13,
+      "tp": 17,
       "fp": 0,
       "fn": 0,
       "recall": 1,
       "precision": 1
     },
     "UDAAP-PREAPPROVED": {
-      "tp": 2,
+      "tp": 3,
       "fp": 0,
       "fn": 0,
       "recall": 1,

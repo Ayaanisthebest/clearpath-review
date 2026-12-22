@@ -555,7 +555,7 @@ async function main() {
     const { cases } = JSON.parse(readFileSync("eval/cases.json", "utf8")) as {
       cases: { id: string; product: Product; channel: string; source: string; linkOffer: boolean; text: string; expected: string[] }[];
     };
-    const reviewed = cases.filter((c) => c.id.startsWith("rv-"));
+    const reviewed = cases.filter((c) => /^r[v3]-/.test(c.id));
     assert(reviewed.length >= 35);
     for (const c of reviewed) {
       const offer = c.linkOffer ? offers.find((o) => o.product === c.product)!.terms : null;
@@ -570,6 +570,18 @@ async function main() {
     assert.equal(hidden.filter((f) => f.ruleId === "SYS-INJECTION").length, 2);
   }
   ok("review inputs: evasions are caught, listed misses flagged, listed false alarms quiet");
+
+  // Words split apart are matched, and quoted in the ad's own characters
+  {
+    const spelled = runCodeRules({ text: "G U A R A N T E E D  A P P R O V A L today", product: "personal_loan", offer: null }, rules);
+    assert.equal(spelled.find((f) => f.ruleId === "UDAAP-GUARANTEED")!.quote, "G U A R A N T E E D  A P P R O V A L today");
+    const fdic = runCodeRules({ text: "Our F.D.I.C. insured loans.", product: "personal_loan", offer: null }, rules);
+    assert.equal(fdic.find((f) => f.ruleId === "FDIC-MISUSE")!.quote, "F.D.I.C. insured");
+    for (const text of ["Pick plan A, B, C or D. Our pre-approval-free check is quick.", "Visit the U.S.A. today. A-B-C-D."]) {
+      assert(!runCodeRules({ text, product: "personal_loan", offer: null }, rules).some((f) => f.ruleId === "FDIC-MISUSE"), text);
+    }
+  }
+  ok("spaced, dotted and hyphenated claim words are matched");
 
   // PDF page counting
   const page = "<< /Type /Page >>";

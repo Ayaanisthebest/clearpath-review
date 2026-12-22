@@ -148,6 +148,8 @@ function matchSentences(
   patterns: RegExp[],
   negated: RegExp,
   hit: (sentence: string, match: string) => CodeHit,
+  /** Tested against everything in the sentence before the match. */
+  attributed?: RegExp,
 ): CodeHit[] {
   const hits: CodeHit[] = [];
   for (const sentence of splitSentences(text)) {
@@ -155,6 +157,7 @@ function matchSentences(
       const match = pattern.exec(sentence.text);
       if (!match) continue;
       if (negated.test(sentence.text.slice(Math.max(0, match.index - 30), match.index))) continue;
+      if (attributed?.test(sentence.text.slice(0, match.index))) continue;
       hits.push(hit(sentence.text, match[0]));
       break;
     }
@@ -330,11 +333,18 @@ const EXPLAINS_DIFFERENCE = /\b(?:different from|not the same (?:as|thing as)|di
 /** Ends a sentence that lacks punctuation, so that another can follow it. */
 const closed = (sentence: string) => (/[.!?]["'”’)]*$/.test(sentence) ? sentence : `${sentence}.`);
 
+/**
+ * "Unlike lenders who advertise no credit check loans" reports someone else's claim. The
+ * claim has to follow the other party's verb directly, so "avoid lenders that say no and
+ * get guaranteed approval" is still caught.
+ */
+const OTHERS_CLAIM = /\b(?:unlike|beware(?: of)?|avoid|watch out for|be wary of)\b[^.!?;:,—–]*\b(?:lenders?|compan(?:y|ies)|sites?|ads?|offers?|others)\s+(?:who|that|which)\s+(?:advertises?|promises?|claims?|touts?|offers?|pushe?s?|says?)(?:\s+(?:a|an|the|["“'‘]))*\s*["“'‘]?$/i;
+
 const udaapGuaranteed: CodeRule = ({ text }) =>
   matchSentences(
     text,
     [
-      /\bguarantee(?:d|s)? (?:you |your )?(?:loan |credit )?approval\b/i,
+      /\bguarantee(?:d|s)?[\s-](?:you |your )?(?:loan |credit )?approval\b/i,
       /\bapproval (?:is )?guaranteed\b/i,
       /\byou(?:'re|’re| are) guaranteed\b/i,
       /\beveryone(?:'s|’s| is| gets)? approved\b/i,
@@ -360,13 +370,16 @@ const udaapGuaranteed: CodeRule = ({ text }) =>
       reason: "The ad promises approval or says there is no credit check, but ClearPath checks credit and declines some applicants.",
       suggestedFix: "Approval is not guaranteed and depends on your credit history and income.",
     }),
+    OTHERS_CLAIM,
   );
 
 const udaapPreapproved: CodeRule = ({ text }) =>
   matchSentences(
     text,
-    [/\bpre-?\s?approv(?:ed|al)\b/i, /\byou(?:'re|’re| are| have been|'ve been|’ve been) (?:already )?approved\b/i, /\balready approved\b/i],
-    new RegExp(String.raw`\b(?:not|if|once|when|after|until)\b[^,.]{0,12}$|${EXPLAINS_DIFFERENCE.source}`, "i"),
+    [/\bpre-?\s?approv(?:ed|al)\b/i, /\byou(?:'re|’re| are| have been|'ve been|’ve been) (?:(?:already|instantly|automatically|immediately) )?approved\b/i, /\balready approved\b/i],
+    // The condition must govern the approval itself. "Once you're approved" is one;
+    // "when you apply you're approved" is a promise.
+    new RegExp(String.raw`(?:\b(?:not|if|once|when|after|until)\b|n['’]t\b)(?:\s+(?:a|an|yet|been|being|considered|you(?:'re|’re| are| have been|'ve been|’ve been)?|your|have been))*\s*$|${EXPLAINS_DIFFERENCE.source}`, "i"),
     (sentence) => {
       const amount = new RegExp(`up to ${MONEY}`, "i").exec(sentence);
       return {
@@ -423,21 +436,32 @@ const mortEhl: CodeRule = ({ text }) =>
     ? []
     : absent("Equal Housing Lender statement", "The ad does not include an Equal Housing statement.", "Equal Housing Lender.");
 
-const POSTAL_ADDRESS = /\b\d+\s+(?:[A-Z0-9][\w.'-]*\s+){0,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Suite|Court|Ct|Parkway|Pkwy|Plaza|Square|Highway|Hwy)\b|\bP\.?\s?O\.?\s+Box\s+\d+|\b[A-Z]{2}\s+\d{5}\b/;
+// A name is needed between the number and "St" or "Dr": "Call 5 Dr Smith" is not an address.
+const POSTAL_ADDRESS = /\b\d+\s+(?:[A-Z0-9][\w.'-]*\s+){1,4}(?:Street|St|Avenue|Ave|Road|Rd|Boulevard|Blvd|Drive|Dr|Lane|Ln|Way|Suite|Court|Ct|Parkway|Pkwy|Plaza|Square|Highway|Hwy)\b|\bP\.?\s?O\.?\s+Box\s+\d+|\b[A-Z]{2}\s+\d{5}\b/;
+
+const OPT_OUT = /\bunsubscribe\b|\bopt[\s-]?out\b|\bmanage (?:your )?(?:(?:email|marketing|communication|subscription) )?preferences\b/i;
+/** Words that say the reader may not leave. */
+const NO_OPT_OUT = /(?:\b(?:cannot|can not|may not|unable to|not able to|not allowed to|impossible to|no (?:way|option) to)|\bcan['’]t)\s+(?:ever\s+)?(?:unsubscribe|opt[\s-]?out)\b/i;
 
 const emailCanSpam: CodeRule = ({ text }) => {
-  const optOut = /\bunsubscribe\b|\bopt[\s-]?out\b/i.test(text);
+  const refusals = matchSentences(text, [NO_OPT_OUT], /\bif you\s*$/i, (sentence) => ({
+    quote: sentence,
+    missingElement: null,
+    reason: "The email says readers cannot unsubscribe, but every marketing email has to let them opt out.",
+    suggestedFix: "Unsubscribe at any time.",
+  }));
+  const optOut = refusals.length > 0 || OPT_OUT.test(text);
   const address = POSTAL_ADDRESS.test(text);
-  if (optOut && address) return [];
+  if (optOut && address) return refusals;
   const missing = !optOut && !address ? "Unsubscribe option and postal address" : !optOut ? "Unsubscribe option" : "Postal address";
   const fix = [address ? null : "ClearPath Financial, 100 Example Street, Springfield, IL 62701.", optOut ? null : "Unsubscribe at any time."]
     .filter(Boolean)
     .join(" ");
-  return absent(missing, `The email is missing: ${missing.toLowerCase()}.`, fix);
+  return [...refusals, ...absent(missing, `The email is missing: ${missing.toLowerCase()}.`, fix)];
 };
 
 // "Sponsored" counts as a label or a statement, not as an adjective ("sponsored athletes").
-const AFFILIATE_DISCLOSURE = /\badvertiser disclosure\b|\bwe(?: are|'re|’re| may be) (?:paid|compensated)\b|\bwe (?:may )?(?:earn|receive|get) (?:a |an )?(?:commission|compensation|fee|payment)\b|\bis (?:paid|compensated) by\b|\bpaid partnership\b|(?<=(?:^|[.!?|[(\n])\s*)sponsored(?=\s*(?:$|[.:|\])\n–—-]|content\b|post\b|listing\b|ad\b|by\b))|\bsponsored (?:by|content|post|listing)\b|\b(?:this|is)\b[^.!?\n]{0,20}?\bsponsored\b|#ad\b|\baffiliate links?\b/gi;
+const AFFILIATE_DISCLOSURE = /\badvertiser disclosure\b|\bwe(?: are|'re|’re| may be) (?:paid|compensated)\b|\bwe (?:may )?(?:earn|receive|get) (?:a |an )?(?:commission|compensation|fee|payment)\b|\bis (?:paid|compensated) by\b|\b(?:receives?|earns?|gets?) (?:a |an )?(?:(?:referral |affiliate )?(?:compensation|commission)s?|(?:referral|affiliate|advertising) fees?)\b|\b(?:receives?|earns?|gets?) (?:a |an )?(?:fee|payment)s? from (?:ClearPath|(?:the |our )?(?:lenders?|partners?))\b|\b(?:ClearPath(?: Financial)?|(?:the |our )?(?:lenders?|partners?|advertisers?)|they) (?:may )?(?:pays?|compensates?) (?:us|this (?:site|page|publisher))\b|\bpaid partnership\b|(?<=(?:^|[.!?|[(\n])\s*)sponsored(?=\s*(?:$|[.:|\])\n–—-]|content\b|post\b|listing\b|ad\b|by\b))|\bsponsored (?:by|content|post|listing)\b|\b(?:this|is)\b[^.!?\n]{0,20}?\bsponsored\b|#ad\b|\baffiliate links?\b/gi;
 
 const affDisclosure: CodeRule = ({ text }) =>
   [...text.matchAll(AFFILIATE_DISCLOSURE)].some(

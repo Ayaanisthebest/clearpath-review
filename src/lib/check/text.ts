@@ -100,9 +100,69 @@ function wordsToNumber(words: string): string {
   return `${total + group}${tail}`;
 }
 
-/** `normalise`, then numbers written in words become digits, and "313 dollars" becomes "$313". */
+/** Words a reader still sees when a claim is spelled out as "g u a r a n t e e d" or "F.D.I.C.". */
+const SPELLED_WORDS = "guaranteed guarantees guarantee approval approved approve acceptance everyone insured federally fdic credit checks check loans loan instant apply your you are free pre now is no a".split(" ");
+/** Words worth rejoining when split by a hyphen or dot: "guaran-teed". "pre-approved" is left alone. */
+const REJOINED = new Set(["guaranteed", "guarantee", "guarantees", "approval", "approved", "insured", "acceptance"]);
+
+/** The letters as known words with spaces between them, or null if they don't spell any. */
+function segment(letters: string): string[] | null {
+  const lower = letters.toLowerCase();
+  const best: (string[] | null)[] = [[]];
+  for (let end = 1; end <= lower.length; end++) {
+    best[end] = null;
+    for (const word of SPELLED_WORDS) {
+      const from = end - word.length;
+      if (from < 0 || !best[from] || lower.slice(from, end) !== word) continue;
+      const words = [...best[from], letters.slice(from, end)];
+      if (!best[end] || words.length < best[end]!.length) best[end] = words;
+    }
+  }
+  return best[lower.length];
+}
+
+/** Closes up matches that spell known words, keeping each letter's place in the original. */
+function closeUp(input: Normalised, pattern: RegExp, words: (letters: string) => string[] | null): Normalised {
+  let text = "";
+  const start: number[] = [];
+  const end: number[] = [];
+  let done = 0;
+  const push = (char: string, from: number, to: number) => {
+    text += char;
+    start.push(from);
+    end.push(to);
+  };
+  const copy = (to: number) => {
+    for (; done < to; done++) push(input.text[done], input.start[done], input.end[done]);
+  };
+  for (const match of input.text.matchAll(pattern)) {
+    const at = [...match[0].matchAll(/\p{L}/gu)].map((letter) => match.index + letter.index);
+    const spelled = words(at.map((i) => input.text[i]).join(""));
+    if (!spelled) continue;
+    copy(match.index);
+    let used = 0;
+    spelled.forEach((word, n) => {
+      if (n > 0) push(" ", input.end[at[used - 1]], input.start[at[used]]);
+      for (let i = 0; i < word.length; i++, used++) push(input.text[at[used]], input.start[at[used]], input.end[at[used]]);
+    });
+    done = match.index + match[0].length;
+  }
+  copy(input.text.length);
+  return { text, start, end };
+}
+
+/** Single letters set apart by spaces or dots. The last dot of "F.D.I.C. insured" goes with them. */
+const SPELLED_OUT = /(?<![\p{L}\p{N}])\p{L}(?:[ .\-·*_]{1,2}\p{L}(?![\p{L}\p{N}])){3,}(?:\.(?=[\s-]?\p{Ll}))?/gu;
+const BROKEN_WORD = /(?<![\p{L}\p{N}])\p{L}+(?:[-.·*_]\p{L}+)+(?![\p{L}\p{N}])/gu;
+
+function joinSplitWords(input: Normalised): Normalised {
+  const spelled = closeUp(input, SPELLED_OUT, segment);
+  return closeUp(spelled, BROKEN_WORD, (letters) => (REJOINED.has(letters.toLowerCase()) ? [letters] : null));
+}
+
+/** `normalise`, then words split apart are closed up, numbers written in words become digits, and "313 dollars" becomes "$313". */
 export function normaliseFigures(input: string, options: { flat?: boolean } = {}): Normalised {
-  const numbers = replaceMapped(normalise(input, options), NUMBER_WORDS, (m) => wordsToNumber(m[0]));
+  const numbers = replaceMapped(joinSplitWords(normalise(input, options)), NUMBER_WORDS, (m) => wordsToNumber(m[0]));
   return replaceMapped(numbers, /(?<![\d.,$])(\d[\d,]*(?:\.\d+)?) dollars\b/gi, (m) => `$${m[1]}`);
 }
 

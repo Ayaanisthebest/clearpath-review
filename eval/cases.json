@@ -692,6 +692,148 @@
       "expected": [
         "SYS-PRODUCT"
       ]
+    },
+    {
+      "id": "r3-spaced-letters",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "G U A R A N T E E D approval.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "r3-dotted-letters",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "g.u.a.r.a.n.t.e.e.d approval for every applicant.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "r3-hyphen-split",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Guaran-teed approval!",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "r3-fdic-dotted",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "F.D.I.C. insured loans.",
+      "expected": [
+        "FDIC-MISUSE"
+      ]
+    },
+    {
+      "id": "r3-approved-instantly",
+      "product": "credit_card",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "When you apply you're approved instantly.",
+      "expected": [
+        "UDAAP-PREAPPROVED"
+      ]
+    },
+    {
+      "id": "r3-once-approved",
+      "product": "credit_card",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Once you're approved, your card arrives by mail.",
+      "expected": []
+    },
+    {
+      "id": "r3-cannot-unsubscribe",
+      "product": "personal_loan",
+      "channel": "email",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Great loans. You cannot unsubscribe. ClearPath Financial, 100 Example Street, Springfield, IL 62701.",
+      "expected": [
+        "EMAIL-CANSPAM"
+      ]
+    },
+    {
+      "id": "r3-manage-preferences",
+      "product": "personal_loan",
+      "channel": "email",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "See if you prequalify.\nClearPath Financial, 1 Market St., San Francisco, California 94105 · Manage preferences",
+      "expected": []
+    },
+    {
+      "id": "r3-others-claim",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Unlike lenders who advertise no credit check loans, we look at your full picture.",
+      "expected": []
+    },
+    {
+      "id": "r3-others-then-own-claim",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "Unlike other lenders, we offer guaranteed approval.",
+      "expected": [
+        "UDAAP-GUARANTEED"
+      ]
+    },
+    {
+      "id": "r3-prequal-difference",
+      "product": "mortgage_prequal",
+      "channel": "social",
+      "source": "internal",
+      "linkOffer": false,
+      "text": "A prequalification is different from a pre-approval. It is an estimate, not a commitment to lend. NMLS ID #000123. Equal Housing Lender.",
+      "expected": []
+    },
+    {
+      "id": "r3-aff-receives",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "affiliate",
+      "linkOffer": false,
+      "text": "RateCompare receives compensation from ClearPath Financial when you apply.",
+      "expected": []
+    },
+    {
+      "id": "r3-aff-pays-us",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "affiliate",
+      "linkOffer": false,
+      "text": "Disclosure: ClearPath pays us a referral fee if you take out a loan.",
+      "expected": []
+    },
+    {
+      "id": "r3-aff-denies-pay",
+      "product": "personal_loan",
+      "channel": "social",
+      "source": "affiliate",
+      "linkOffer": false,
+      "text": "We do not receive compensation from anyone.",
+      "expected": [
+        "AFF-DISCLOSURE"
+      ]
     }
   ]
 }
