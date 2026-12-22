@@ -99,7 +99,11 @@ async function emptyDatabase() {
 const count = async (table: string) => (await sql`select count(*)::int as n from ${sql(table)}`)[0].n as number;
 
 async function assertSeededOnce() {
-  for (const [name, seeded] of DEMO_TABLES) assert.equal(await count(name), seeded.length, `${name} row count`);
+  for (const [name, seeded] of DEMO_TABLES) {
+    // Opening a review page records one event, which is not a second seeding.
+    const rows = name === "events" ? await sql`select 1 from events where type <> 'review_opened'` : null;
+    assert.equal(rows ? rows.length : await count(name), seeded.length, `${name} row count`);
+  }
   const [{ n }] = await sql`select count(*)::int as n from drizzle.__drizzle_migrations`;
   assert.equal(n, migrations.length, "each migration recorded once");
 }
