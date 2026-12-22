@@ -2,7 +2,7 @@
 
 A marketing compliance review tool for ClearPath Financial, a **fictional** consumer lender (personal loans, credit cards, mortgage prequalification) that markets directly and through affiliates.
 
-**Thesis: review cycles are mostly waiting between rounds, so the product removes rounds.**
+**Working assumption: much of a review cycle is waiting between rounds and reviewer time spent re-reading, so the product removes rounds and cuts reviewer minutes per ad. This is inferred from vendor surveys, not measured, and the product does not yet measure throughput itself.**
 
 > Rules are illustrative, not legal advice. All companies, people and data are made up.
 
