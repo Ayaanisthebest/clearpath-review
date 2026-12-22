@@ -27,6 +27,23 @@ function Stat({ label, value, note }: { label: string; value: ReactNode; note: R
   );
 }
 
+function Column({ title, rows, note }: { title: string; rows: [string, ReactNode][]; note: string }) {
+  return (
+    <div className="px-5 py-4">
+      <h3 className="text-sm font-semibold text-ink">{title}</h3>
+      <dl className="mt-3 space-y-3">
+        {rows.map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-sm text-muted">{label}</dt>
+            <dd className="text-2xl font-semibold text-ink">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <p className="mt-3 text-sm text-muted">{note}</p>
+    </div>
+  );
+}
+
 /** One horizontal bar split in two, with every value also written out below it. */
 function TimeSplit({ compliance, marketing }: { compliance: number; marketing: number }) {
   const total = compliance + marketing;
@@ -78,7 +95,37 @@ export default async function DashboardPage() {
   const m = await getDashboardMetrics();
   return (
     <>
-      <PageHeader title="Throughput" description="Calculated from the demo data in this workspace." />
+      <PageHeader
+        title="Throughput"
+        description="Calculated from the demo data in this workspace. The Excel and email column is an assumption."
+      />
+
+      <Card className="mb-6">
+        <CardHeader>
+          <CardTitle>Before and with this workspace</CardTitle>
+        </CardHeader>
+        <div className="grid divide-y divide-line sm:grid-cols-2 sm:divide-x sm:divide-y-0">
+          <Column
+            title="Excel and email (assumed baseline)"
+            rows={[
+              ["Review rounds per ad", "4–6"],
+              ["Submission to approval", "6–10 working days"],
+            ]}
+            note="Assumption taken from vendor surveys of marketing and compliance teams, not measured at ClearPath."
+          />
+          <Column
+            title="This workspace (demo data)"
+            rows={[
+              ["Review rounds per ad", oneDecimal(m.roundsPerAd)],
+              [
+                "Submission to approval (median)",
+                m.medianDaysToApproval === null ? "–" : `${m.medianDaysToApproval.toFixed(1)} calendar days`,
+              ],
+            ]}
+            note={`Live from ${plural(m.everApproved, "approved ad")}, mostly made-up demo history. It is not a measurement of real work, and counts calendar days rather than working days.`}
+          />
+        </div>
+      </Card>
 
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         <Stat
