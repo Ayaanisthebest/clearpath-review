@@ -149,3 +149,13 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 - **Approve with this fix and Request changes** are allowed while findings are still open, with a warning. Only plain Approve requires every finding to be dismissed, as in SPEC section 8.
 - **Re-review grouping.** A finding from the last review that is not flagged again counts as fixed. If the words are still there and no check can confirm the fix (a reviewer's own finding, or the AI check did not run), it is listed under "Still open" with an "Add it again" button.
 - **Inline Approve** on Fast-track is offered only when the current version has a completed check and no open or agreed findings.
+
+## Memory, offers, dashboard
+
+- **Memory** (`src/lib/rules/memory.ts`): functions throw `WorkflowError`, check that `createdBy` is a reviewer, and write no events, so the caller logs `rule_added` or `guidance_added` if the ad's history should show it.
+- **Offer summaries** for the loan and card are written from the terms when an offer is saved. Only the mortgage summary is typed by hand.
+- **Offer changes** reopen approved ads only. An ad with a fix offered before the change can still be accepted with the old figures.
+- **Dashboard definitions.** Median days and rounds per ad run to each ad's first approval; a round is one reviewer decision. Issues fixed before review counts findings fixed before the first submission. Queue means `with_compliance` and `needs_re_review`. Time split runs from state events, including time still running.
+- **Rulebook for submitters** is read-only and does not name the ad a rule came from, which may be another partner's.
+- **Check:** `npm run verify:admin` (throwaway database).
+- **Outside my area:** the `verify:admin` script in `package.json`.
