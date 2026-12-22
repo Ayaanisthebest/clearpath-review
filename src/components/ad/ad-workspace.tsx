@@ -71,6 +71,10 @@ export function AdWorkspace(props: WorkspaceProps) {
   const unresolved = findings.filter((f) => f.status === "open" || f.status === "agreed");
   const dismissed = findings.filter((f) => f.status === "dismissed");
   const showEditor = editable && editing;
+  // Findings stay listed until a new check, so say which ones the draft has already dealt with.
+  const appliedCount = unresolved.filter((f) => applied.includes(f.id)).length;
+  const openCount = unresolved.length - appliedCount;
+  const appliedText = `${appliedCount} ${appliedCount === 1 ? "fix" : "fixes"} applied to your draft, not yet re-checked.`;
 
   function run(kind: "check" | "other", action: () => Promise<ActionResult>) {
     setFailure(null);
@@ -129,8 +133,8 @@ export function AdWorkspace(props: WorkspaceProps) {
     ) : null;
 
   const warning =
-    (state === "draft" || state === "changes_requested") && unresolved.length > 0
-      ? ` ${unresolved.length} ${unresolved.length === 1 ? "finding is" : "findings are"} still open. You can submit anyway, and the reviewer will see ${unresolved.length === 1 ? "it" : "them"}.`
+    (state === "draft" || state === "changes_requested") && openCount > 0
+      ? ` ${openCount} ${openCount === 1 ? "finding is" : "findings are"} still open. You can submit anyway, and the reviewer will see ${openCount === 1 ? "it" : "them"}.`
       : "";
 
   return (
@@ -143,6 +147,8 @@ export function AdWorkspace(props: WorkspaceProps) {
             ? state === "approved"
               ? `You are editing an approved ad. Saving a change withdraws the approval.${props.expiryNotice ? ` ${props.expiryNotice}.` : ""}`
               : "You are writing your own version. Submit it to Compliance, or accept the reviewer's wording below."
+            : appliedCount > 0 && (state === "draft" || state === "changes_requested")
+            ? `${appliedText} ${primaryLabel} checks your draft again first.${warning}`
             : !text.trim() && state === "draft" && !dirty
             ? "No checks ran, because no text was read from your file. Type the ad's words and re-check, or submit it for a full human review."
             : warning || dirty
@@ -347,6 +353,17 @@ export function AdWorkspace(props: WorkspaceProps) {
 
         <div className="min-w-0 space-y-4">
           <h2 className="text-lg font-semibold text-ink">Findings ({unresolved.length})</h2>
+          {appliedCount > 0 ? (
+            <div
+              role="status"
+              className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-medium-line bg-medium-soft px-4 py-3"
+            >
+              <p className="text-sm text-ink">{appliedText} The list below is from before your changes.</p>
+              <Button type="button" size="sm" variant="secondary" disabled={pending} onClick={() => save("check")}>
+                {state === "approved" ? "Save and send for re-review" : "Re-check"}
+              </Button>
+            </div>
+          ) : null}
           {state !== "approved" || props.check ? (
             <CheckNotice
               status={props.check?.status ?? null}
