@@ -1,6 +1,496 @@
-import type { CheckRun } from "@/lib/types";
+/**
+ * The check pipeline (SPEC section 7). `runCheck` runs the code rules and the AI,
+ * `runCodeChecksOnly` the code rules alone. Both save a check run and the findings on
+ * the version, and update the ad's risk. Neither changes the ad's state.
+ *
+ * Checking a version again keeps the findings it already has (and what the reviewer
+ * decided on them), adds new ones, and removes open ones that no longer fire.
+ */
+import { createHash } from "node:crypto";
+import { and, asc, desc, eq, lt, ne, sql } from "drizzle-orm";
+import { nanoid } from "nanoid";
+import { db, ensureDb, type Executor, type Tx } from "@/db";
+import * as t from "@/db/schema";
+import { SEEDED_MODEL } from "@/db/seed-story";
+import { contentHash } from "@/lib/content-hash";
+import { ruleApplies } from "@/lib/rules/select-rules";
+import type {
+  Asset,
+  AssetVersion,
+  CandidateFinding,
+  CheckResult,
+  CheckRun,
+  CheckStatus,
+  Finding,
+  Offer,
+  Rule,
+  RuleGuidance,
+} from "@/lib/types";
+import { logEvent } from "@/lib/workflow";
+import {
+  AiUnavailableError,
+  callAi,
+  defaultAiClient,
+  getReviewModel,
+  PROMPT_VERSION,
+  type AiClient,
+  type AiInput,
+} from "./ai-check";
+import { isCodeRule, runCodeRules } from "./code-rules";
+import { takeAiCheck } from "./limits";
+import { findQuote, quotesOverlap } from "./text";
+import { INJECTION_RULE_ID, injectionFinding, verifyFindings } from "./verify";
 
-/** Stub. The check pipeline (SPEC section 7) replaces this. */
-export async function runCheck(versionId: string): Promise<CheckRun> {
-  throw new Error(`runCheck is not implemented (version ${versionId})`);
+export type CheckOptions = {
+  /** Replaces the Anthropic client, for tests. Null means "no API key". */
+  client?: AiClient | null;
+  /** The visitor's address, for rate limiting. Read from the request if not given. */
+  ip?: string;
+};
+
+type Loaded = {
+  asset: Asset;
+  version: AssetVersion;
+  offer: Offer | null;
+  rules: Rule[];
+  guidance: RuleGuidance[];
+};
+
+async function load(versionId: string): Promise<Loaded> {
+  await ensureDb();
+  const [row] = await db
+    .select({ version: t.assetVersions, asset: t.assets })
+    .from(t.assetVersions)
+    .innerJoin(t.assets, eq(t.assetVersions.assetId, t.assets.id))
+    .where(eq(t.assetVersions.id, versionId));
+  if (!row) throw new Error(`There is no version ${versionId} to check.`);
+  const [offers, rules, guidance] = await Promise.all([
+    row.asset.offerId ? db.select().from(t.offers).where(eq(t.offers.id, row.asset.offerId)) : [],
+    db.select().from(t.rules).orderBy(asc(t.rules.id)),
+    db.select().from(t.ruleGuidance).where(eq(t.ruleGuidance.active, true)).orderBy(asc(t.ruleGuidance.id)),
+  ]);
+  return {
+    ...row,
+    offer: offers[0] ?? null,
+    rules: rules.filter((rule) => ruleApplies(rule, row.asset)),
+    guidance,
+  };
+}
+
+async function visitorIp(): Promise<string> {
+  try {
+    const { headers } = await import("next/headers");
+    const list = await headers();
+    return list.get("x-forwarded-for")?.split(",")[0].trim() || list.get("x-real-ip") || "local";
+  } catch {
+    return "local"; // not inside a request
+  }
+}
+
+/** The text code checks read: what was typed, plus anything in the file that the text lacks. */
+function codeText(text: string, extracted: string): string {
+  if (!extracted.trim()) return text;
+  if (!text.trim() || extracted.includes(text.trim())) return extracted;
+  return findQuote(text, extracted) ? text : `${text}\n\n${extracted}`;
+}
+
+function codeFindings(data: Loaded, text: string): CandidateFinding[] {
+  return runCodeRules({ text, product: data.asset.product, offer: data.offer?.terms ?? null }, data.rules);
+}
+
+function cacheKey(data: Loaded, input: AiInput): string {
+  const { asset, version } = data;
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        PROMPT_VERSION,
+        getReviewModel(),
+        version.contentHash,
+        asset.product,
+        asset.channel,
+        asset.source,
+        asset.audience,
+        input.offer,
+        input.rules,
+        data.rules.map((rule) => rule.id),
+      ]),
+    )
+    .digest("hex");
+}
+
+/** An earlier successful AI answer for identical input. Seeded demo runs never count. */
+async function cachedResult(key: string): Promise<{ result: CheckResult; model: string } | null> {
+  const [row] = await db
+    .select({ detail: t.events.detail, model: t.checkRuns.model })
+    .from(t.events)
+    .innerJoin(t.checkRuns, sql`${t.checkRuns.id} = ${t.events.detail}->>'checkRunId'`)
+    .where(
+      and(
+        eq(t.events.type, "check_completed"),
+        sql`${t.events.detail}->>'cacheKey' = ${key}`,
+        eq(t.checkRuns.status, "ok"),
+        ne(t.checkRuns.model, SEEDED_MODEL),
+      ),
+    )
+    .orderBy(desc(t.events.createdAt))
+    .limit(1);
+  const result = row?.detail.aiResult as CheckResult | undefined;
+  return result && row.model ? { result, model: row.model } : null;
+}
+
+type AiOutcome =
+  | { status: "ok" | "could_not_assess"; result: CheckResult; model: string; cached: boolean; key: string }
+  | { status: "ai_unavailable"; reason: string };
+
+async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
+  const { asset, version, offer, rules, guidance } = data;
+  const input: AiInput = {
+    product: asset.product,
+    channel: asset.channel,
+    source: asset.source,
+    audience: asset.audience,
+    offer: offer?.terms ?? null,
+    rules: rules
+      .filter((rule) => !isCodeRule(rule.id))
+      .map((rule) => ({
+        id: rule.id,
+        name: rule.name,
+        requirement: rule.requirement,
+        bad_example: rule.badExample,
+        good_example: rule.goodExample,
+        guidance: guidance.filter((g) => g.ruleId === rule.id).map((g) => g.text),
+      })),
+    text: version.contentText,
+    file: version.fileData && version.fileMime ? { mime: version.fileMime, data: version.fileData } : null,
+  };
+  const key = cacheKey(data, input);
+  const done = (result: CheckResult, model: string, cached: boolean): AiOutcome => ({
+    status: result.assessable ? "ok" : "could_not_assess",
+    result,
+    model,
+    cached,
+    key,
+  });
+
+  const client = options.client === undefined ? defaultAiClient() : options.client;
+  if (!client) return { status: "ai_unavailable", reason: "The AI check is not set up on this server." };
+
+  const hit = await cachedResult(key);
+  if (hit) return done(hit.result, hit.model, true);
+
+  const refused = await takeAiCheck(options.ip ?? (await visitorIp()));
+  if (refused) return { status: "ai_unavailable", reason: refused };
+
+  try {
+    const { result, model } = await callAi(input, client);
+    return done(result, model, false);
+  } catch (error) {
+    if (!(error instanceof AiUnavailableError)) throw error;
+    return { status: "ai_unavailable", reason: error.message };
+  }
+}
+
+/** The same problem: same rule, and overlapping quotes (or both about something absent). */
+const matches = (a: { ruleId: string; quote: string }, b: { ruleId: string; quote: string }) =>
+  a.ruleId === b.ruleId && quotesOverlap(a.quote, b.quote);
+
+type Save = {
+  status: CheckStatus;
+  statusReason: string | null;
+  model: string | null;
+  candidates: CandidateFinding[];
+  /** Rules whose check actually ran this time. Only these can be found fixed. */
+  ran: Set<string>;
+  checkedIds: string[];
+  passedFrom: Set<string>;
+  injectionSuspected: boolean;
+  startedAt: number;
+  detail: Record<string, unknown>;
+  /** Set when the AI read a file on a version that had no typed text. */
+  contentText?: string;
+};
+
+async function save(data: Loaded, input: Save): Promise<CheckRun> {
+  return db.transaction(async (tx) => {
+    const [asset] = await tx.select().from(t.assets).where(eq(t.assets.id, data.asset.id)).for("update");
+    const { version } = data;
+    if (input.contentText !== undefined) {
+      await tx
+        .update(t.assetVersions)
+        .set({ contentText: input.contentText, contentHash: contentHash(input.contentText, version.fileData) })
+        .where(eq(t.assetVersions.id, version.id));
+    }
+    const content = input.contentText ?? version.contentText;
+
+    const [run] = await tx
+      .insert(t.checkRuns)
+      .values({
+        id: nanoid(12),
+        versionId: version.id,
+        status: input.status,
+        statusReason: input.statusReason,
+        model: input.model,
+        ruleIdsChecked: input.checkedIds,
+        passedRuleIds: [],
+        injectionSuspected: input.injectionSuspected,
+        durationMs: Date.now() - input.startedAt,
+        createdAt: new Date(),
+      })
+      .returning();
+
+    await mergeFindings(tx, data, run.id, content, input);
+
+    const current = await tx.select().from(t.findings).where(eq(t.findings.versionId, version.id));
+    const flagged = new Set(current.filter((f) => f.status !== "fixed_by_submitter").map((f) => f.ruleId));
+    const passed = input.checkedIds.filter((id) => input.passedFrom.has(id) && !flagged.has(id));
+    const [updatedRun] = await tx
+      .update(t.checkRuns)
+      .set({ passedRuleIds: passed })
+      .where(eq(t.checkRuns.id, run.id))
+      .returning();
+
+    if (asset.currentVersionId === version.id) {
+      await updateRisk(tx, asset, current, input);
+    }
+
+    const total = current.filter((f) => f.status === "open" || f.status === "agreed").length;
+    const count = total === 0 ? "no known-rule matches" : `${total} ${total === 1 ? "finding" : "findings"}`;
+    await logEvent(
+      {
+        assetId: asset.id,
+        versionId: version.id,
+        actorId: null,
+        type: "check_completed",
+        summary:
+          input.status === "ok"
+            ? `Checked ${input.checkedIds.length} rules: ${count}`
+            : `${input.status === "ai_unavailable" ? "The AI check could not run" : "The AI could not assess this ad"}. Code checks: ${count}`,
+        detail: { checkRunId: run.id, status: input.status, findings: total, ...input.detail },
+      },
+      tx,
+    );
+    return updatedRun;
+  });
+}
+
+async function updateRisk(tx: Tx, asset: Asset, current: Finding[], input: Save) {
+  const open = current.filter((f) => f.status === "open" || f.status === "agreed");
+  const [partner] = asset.partnerId
+    ? await tx.select().from(t.partners).where(eq(t.partners.id, asset.partnerId))
+    : [];
+  const risk =
+    input.status !== "ok" ||
+    input.injectionSuspected ||
+    partner?.status === "probation" ||
+    open.some((f) => f.severity === "high")
+      ? "high"
+      : open.some((f) => f.severity === "medium")
+        ? "medium"
+        : "low";
+  await tx.update(t.assets).set({ risk, updatedAt: new Date() }).where(eq(t.assets.id, asset.id));
+}
+
+/** The findings of the newest earlier version that was checked. */
+async function previousFindings(executor: Executor, version: AssetVersion): Promise<Finding[]> {
+  const [previous] = await executor
+    .select({ id: t.assetVersions.id })
+    .from(t.assetVersions)
+    .innerJoin(t.checkRuns, eq(t.checkRuns.versionId, t.assetVersions.id))
+    .where(and(eq(t.assetVersions.assetId, version.assetId), lt(t.assetVersions.number, version.number)))
+    .orderBy(desc(t.assetVersions.number))
+    .limit(1);
+  if (!previous) return [];
+  return executor.select().from(t.findings).where(eq(t.findings.versionId, previous.id));
+}
+
+async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: string, input: Save) {
+  const { asset, version } = data;
+  const existing = await tx.select().from(t.findings).where(eq(t.findings.versionId, version.id));
+  const previous = await previousFindings(tx, version);
+  const unmatched = new Set(existing);
+  const carried = new Set<string>();
+  const now = new Date();
+  const fresh: (typeof t.findings.$inferInsert)[] = [];
+
+  for (const candidate of input.candidates) {
+    const same = [...unmatched].find((f) => matches(f, candidate));
+    const before = previous.find((f) => f.status !== "fixed_by_submitter" && !carried.has(f.id) && matches(f, candidate));
+    if (before) carried.add(before.id);
+    if (same) {
+      unmatched.delete(same);
+      // A dismissed offer mismatch comes back if the offer's figures changed since.
+      const changed = same.ruleId === "OFFER-MATCH" && same.reason !== candidate.reason;
+      await tx
+        .update(t.findings)
+        .set({
+          checkRunId: runId,
+          reason: candidate.reason,
+          suggestedFix: candidate.suggestedFix,
+          missingElement: candidate.missingElement,
+          ...(changed ? { status: "open" as const, dismissReason: null, resolvedBy: null, resolvedAt: null } : {}),
+        })
+        .where(eq(t.findings.id, same.id));
+      continue;
+    }
+    const dismissed = before?.status === "dismissed" ? before : null;
+    fresh.push({
+      id: nanoid(12),
+      assetId: asset.id,
+      versionId: version.id,
+      checkRunId: runId,
+      ...candidate,
+      status: dismissed ? "dismissed" : "open",
+      dismissReason: dismissed?.dismissReason ?? null,
+      resolvedBy: dismissed?.resolvedBy ?? null,
+      resolvedAt: dismissed?.resolvedAt ?? null,
+      carriedFromFindingId: before?.id ?? null,
+      createdAt: now,
+    });
+  }
+
+  // Open findings from an earlier check of this version that no longer fire.
+  for (const old of unmatched) {
+    if (old.status === "open" && old.origin !== "reviewer" && input.ran.has(old.ruleId)) {
+      await tx.delete(t.findings).where(eq(t.findings.id, old.id));
+    }
+  }
+
+  // Earlier version's findings that this check did not report again.
+  const fixed: string[] = [];
+  for (const old of previous) {
+    if (carried.has(old.id) || old.status === "fixed_by_submitter") continue;
+    if (existing.some((f) => f.carriedFromFindingId === old.id || matches(f, old))) continue;
+    const stillThere = !old.quote || findQuote(content, old.quote) !== null;
+    // A check can't clear a rule it did not run, or a reviewer's own judgement on words still in the ad.
+    const applies = data.rules.some((rule) => rule.id === old.ruleId);
+    const unconfirmed =
+      applies && stillThere && (!input.ran.has(old.ruleId) || (old.origin === "reviewer" && old.quote !== ""));
+    if (unconfirmed) {
+      fresh.push({
+        ...old,
+        id: nanoid(12),
+        versionId: version.id,
+        checkRunId: runId,
+        status: old.status === "dismissed" ? "dismissed" : "open",
+        carriedFromFindingId: old.id,
+        createdAt: now,
+        ...(old.status === "dismissed" ? {} : { resolvedBy: null, resolvedAt: null }),
+      });
+    } else if (old.status !== "dismissed") {
+      await tx
+        .update(t.findings)
+        .set({ status: "fixed_by_submitter", resolvedBy: version.authorId, resolvedAt: now })
+        .where(eq(t.findings.id, old.id));
+      fixed.push(old.id);
+    }
+  }
+
+  if (fresh.length > 0) await tx.insert(t.findings).values(fresh);
+  if (fixed.length > 0) {
+    await logEvent(
+      {
+        assetId: asset.id,
+        versionId: version.id,
+        actorId: version.authorId,
+        type: "finding_fixed",
+        summary: `Version ${version.number} fixed ${fixed.length} ${fixed.length === 1 ? "finding" : "findings"}`,
+        detail: { findingIds: fixed },
+      },
+      tx,
+    );
+  }
+}
+
+/** Checks one version with the code rules and the AI. */
+export async function runCheck(versionId: string, options: CheckOptions = {}): Promise<CheckRun> {
+  const startedAt = Date.now();
+  const data = await load(versionId);
+  const { version, rules } = data;
+  const ai = await askAi(data, options);
+
+  const extracted = ai.status !== "ai_unavailable" && version.fileData ? ai.result.extracted_text.trim() : "";
+  const fillText = !version.contentText.trim() && extracted ? extracted : undefined;
+  const content = fillText ?? version.contentText;
+  const readable = codeText(content, extracted);
+  const code = codeFindings(data, readable);
+  const candidates = [...code];
+  const allIds = rules.map((rule) => rule.id);
+  const codeIds = allIds.filter(isCodeRule);
+  // With no readable text the code checks did not look at anything.
+  const ran = new Set(readable.trim() ? codeIds : []);
+  let injected = code.some((f) => f.ruleId === INJECTION_RULE_ID);
+  let detail: Record<string, unknown> = {};
+
+  if (ai.status !== "ai_unavailable") {
+    const supplied = rules.filter((rule) => !isCodeRule(rule.id));
+    const verified = verifyFindings(ai.result.findings, supplied, readable, code);
+    candidates.push(...verified.findings);
+    if (ai.status === "ok") for (const rule of supplied) ran.add(rule.id);
+    if (ai.result.injection_suspected) {
+      injected = true;
+      const extra = injectionFinding(ai.result.injection_quote, readable, code);
+      if (extra) candidates.push(extra);
+    }
+    const { droppedUnknownRule, droppedQuote, droppedDuplicate } = verified;
+    detail = {
+      dropped: droppedUnknownRule + droppedQuote,
+      droppedUnknownRule,
+      droppedQuote,
+      droppedDuplicate,
+      cached: ai.cached,
+      ...(ai.status === "ok" ? { cacheKey: ai.key, aiResult: ai.result } : {}),
+    };
+  }
+
+  return save(data, {
+    status: ai.status,
+    statusReason:
+      ai.status === "ai_unavailable"
+        ? ai.reason
+        : ai.status === "could_not_assess"
+          ? (ai.result.not_assessable_reason ?? "This does not look like a ClearPath marketing asset.")
+          : null,
+    model: ai.status === "ai_unavailable" ? null : ai.model,
+    candidates,
+    ran,
+    checkedIds: ai.status === "ok" ? allIds : [...ran],
+    passedFrom: ran,
+    injectionSuspected: injected,
+    startedAt,
+    detail,
+    contentText: fillText,
+  });
+}
+
+/**
+ * Code rules only, with no AI call: for when something outside the text changes, such as
+ * the linked offer. AI findings and the AI's part of the passed list stay as they were.
+ */
+export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
+  const startedAt = Date.now();
+  const data = await load(versionId);
+  const [last] = await db
+    .select()
+    .from(t.checkRuns)
+    .where(eq(t.checkRuns.versionId, versionId))
+    .orderBy(desc(t.checkRuns.createdAt))
+    .limit(1);
+
+  const code = codeFindings(data, data.version.contentText);
+  const codeIds = data.rules.map((rule) => rule.id).filter(isCodeRule);
+  const ran = new Set(data.version.contentText.trim() ? codeIds : []);
+  const earlierAi = (ids: string[] | undefined) => (ids ?? []).filter((id) => !isCodeRule(id));
+
+  return save(data, {
+    status: last?.status ?? "ok",
+    statusReason: last?.statusReason ?? null,
+    model: null, // never a source for the cache
+    candidates: code,
+    ran,
+    checkedIds: [...ran, ...earlierAi(last?.ruleIdsChecked)],
+    passedFrom: new Set([...ran, ...earlierAi(last?.passedRuleIds)]),
+    injectionSuspected: code.some((f) => f.ruleId === INJECTION_RULE_ID) || (last?.injectionSuspected ?? false),
+    startedAt,
+    detail: { codeOnly: true },
+  });
 }
