@@ -8,6 +8,7 @@ import { RoleNotice } from "@/components/layout/role-notice";
 import { Tabs } from "@/components/ui/tabs";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
+import { DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
 import { CHANNEL_LABELS, formatLaunch, PRODUCT_LABELS } from "@/lib/labels";
 import { getAssetDetail, getEventsForAsset, getVersionsForAsset } from "@/lib/queries";
@@ -70,7 +71,7 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
     <>
       <PageHeader
         title={asset.title}
-        description={`${PRODUCT_LABELS[asset.product]}, ${CHANNEL_LABELS[asset.channel]}, ${asset.placement}. ${formatLaunch(asset.launchDate)}.`}
+        description={`${PRODUCT_LABELS[asset.product]}, ${CHANNEL_LABELS[asset.channel]}, ${asset.placement === DEFAULT_PLACEMENT ? "placement not specified" : asset.placement}. ${formatLaunch(asset.launchDate)}.`}
       />
       <Tabs
         label="Ad sections"

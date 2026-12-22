@@ -85,7 +85,7 @@ export default async function ReviewPage({
         role={user.role}
         detail={
           asset.state === "approved" && approval
-            ? `Approval ${approval.approvalCode}: version ${approval.versionNumber}, ${PRODUCT_LABELS[approval.product]}, ${CHANNEL_LABELS[approval.channel]}, ${approval.audience}, ${approval.placement}. Approved by ${approval.reviewerName} on ${formatDate(approval.approvedAt)}. Expires ${formatDate(approval.expiresAt)}.`
+            ? `Approval ${approval.approvalCode}: version ${approval.versionNumber}, ${PRODUCT_LABELS[approval.product]}, ${CHANNEL_LABELS[approval.channel]}. Audience: ${approval.audience}. Placement: ${approval.placement}. Approved by ${approval.reviewerName} on ${formatDate(approval.approvedAt)}. Expires ${formatDate(approval.expiresAt)}.`
             : undefined
         }
       >

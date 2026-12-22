@@ -11,6 +11,7 @@ import { CHANNEL_LABELS, PRODUCT_LABELS } from "@/lib/labels";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import type { AssetSource, Channel, Product, Rule } from "@/lib/types";
 import { checkAdAction } from "./actions";
+import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT } from "./defaults";
 import { EXAMPLES, type Example } from "./examples";
 
 const MAX_FILE_BYTES = 4 * 1024 * 1024;
@@ -86,12 +87,18 @@ export function SubmitForm({
         ) : null}
       </div>
 
-      <form onSubmit={onSubmit} className="space-y-5">
-        <Field label="Title" htmlFor="title" hint="For your list of ads. It is not part of the ad.">
-          <Input id="title" name="title" required maxLength={120} value={values.title} onChange={set("title")} />
-        </Field>
-        <Field label="Ad text" htmlFor="text" hint="Paste the text, upload a file below, or both.">
-          <Textarea id="text" name="text" rows={9} maxLength={20000} value={values.text} onChange={set("text")} />
+      <form onSubmit={onSubmit} className="space-y-4">
+        <Field label="Ad text" htmlFor="text" hint="Paste your ad and press Check my ad. You can upload a file instead, or as well.">
+          <Textarea
+            id="text"
+            name="text"
+            rows={7}
+            maxLength={20000}
+            autoFocus
+            aria-describedby="text-hint"
+            value={values.text}
+            onChange={set("text")}
+          />
         </Field>
         <Field label="Image or PDF" htmlFor="file" optional error={fileError} hint="PNG, JPEG, WebP or GIF, or a single-page PDF. Up to 4 MB.">
           <input
@@ -100,7 +107,7 @@ export function SubmitForm({
             type="file"
             accept="image/png,image/jpeg,image/webp,image/gif,application/pdf"
             aria-describedby="file-hint"
-            className="w-full rounded-md border border-dashed border-line-strong bg-surface p-4 text-sm"
+            className="w-full rounded-md border border-dashed border-line-strong bg-surface p-2.5 text-sm"
             onChange={(event) => {
               const file = event.target.files?.[0];
               if (file && file.size > MAX_FILE_BYTES) {
@@ -110,7 +117,7 @@ export function SubmitForm({
             }}
           />
         </Field>
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid gap-4 sm:grid-cols-3">
           <Field label="Product" htmlFor="product">
             <Select
               id="product"
@@ -123,19 +130,38 @@ export function SubmitForm({
           <Field label="Channel" htmlFor="channel">
             <Select id="channel" name="channel" options={toOptions(CHANNEL_LABELS)} value={values.channel} onChange={set("channel")} />
           </Field>
-          <Field label="Audience" htmlFor="audience">
-            <Input id="audience" name="audience" required maxLength={200} value={values.audience} onChange={set("audience")} />
-          </Field>
-          <Field label="Placement" htmlFor="placement">
-            <Input id="placement" name="placement" required maxLength={200} value={values.placement} onChange={set("placement")} />
-          </Field>
           <Field label="Launch date" htmlFor="launchDate">
             <Input id="launchDate" name="launchDate" type="date" required value={values.launchDate} onChange={set("launchDate")} />
           </Field>
-          <Field label="Linked offer" htmlFor="offerId" optional hint="Link it to compare the rates and fees in the ad.">
-            <Select id="offerId" name="offerId" options={offerOptions} placeholder="No linked offer" value={values.offerId} onChange={set("offerId")} />
-          </Field>
         </div>
+        <details className="rounded-lg border border-line bg-surface px-4 py-3">
+          <summary className="cursor-pointer text-sm font-medium text-ink">
+            Details (optional)
+            <span className="font-normal text-muted">: title, audience, placement, linked offer</span>
+          </summary>
+          <div className="mt-3 grid gap-4 sm:grid-cols-2">
+            <Field label="Title" htmlFor="title" hint="Left blank, we use the ad's first few words.">
+              <Input id="title" name="title" maxLength={120} aria-describedby="title-hint" value={values.title} onChange={set("title")} />
+            </Field>
+            <Field label="Linked offer" htmlFor="offerId" hint="Link it to compare the rates and fees in the ad.">
+              <Select
+                id="offerId"
+                name="offerId"
+                options={offerOptions}
+                placeholder="No linked offer"
+                aria-describedby="offerId-hint"
+                value={values.offerId}
+                onChange={set("offerId")}
+              />
+            </Field>
+            <Field label="Audience" htmlFor="audience" hint={`Left blank: “${DEFAULT_AUDIENCE}”.`}>
+              <Input id="audience" name="audience" maxLength={200} aria-describedby="audience-hint" value={values.audience} onChange={set("audience")} />
+            </Field>
+            <Field label="Placement" htmlFor="placement" hint={`Left blank: “${DEFAULT_PLACEMENT}”.`}>
+              <Input id="placement" name="placement" maxLength={200} aria-describedby="placement-hint" value={values.placement} onChange={set("placement")} />
+            </Field>
+          </div>
+        </details>
         {state.error && !pending ? (
           <p role="alert" className="rounded-lg border border-high-line bg-high-soft px-4 py-3 text-sm text-high">
             {state.error}

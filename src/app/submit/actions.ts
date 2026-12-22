@@ -8,17 +8,18 @@ import { getOffer } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
 import { CHANNELS, PRODUCTS } from "@/lib/types";
 import { createAsset, WorkflowError } from "@/lib/workflow";
+import { DEFAULT_AUDIENCE, DEFAULT_PLACEMENT, deriveTitle } from "./defaults";
 
 export type SubmitState = { error: string | null };
 
-const required = (message: string, max = 200) => z.string(message).trim().min(1, message).max(max, `${message} Keep it under ${max} characters.`);
+const optional = (name: string, max = 200) => z.string().trim().max(max, `Keep the ${name} under ${max} characters.`).default("");
 
 const form = z.object({
-  title: required("Give the ad a title.", 120),
+  title: optional("title", 120),
   product: z.enum(PRODUCTS, "Choose a product."),
   channel: z.enum(CHANNELS, "Choose a channel."),
-  audience: required("Say who the ad is for."),
-  placement: required("Say where the ad will appear."),
+  audience: optional("audience"),
+  placement: optional("placement"),
   launchDate: z.iso.date("Choose a launch date."),
   offerId: z.string().optional(),
 });
@@ -39,6 +40,9 @@ export async function checkAdAction(_previous: SubmitState, formData: FormData):
 
     const { asset, version } = await createAsset({
       ...use,
+      title: use.title || deriveTitle(text),
+      audience: use.audience || DEFAULT_AUDIENCE,
+      placement: use.placement || DEFAULT_PLACEMENT,
       actorId: user.id,
       offerId: offerId || null,
       contentText: text,
