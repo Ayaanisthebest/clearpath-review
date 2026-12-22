@@ -2,9 +2,13 @@ import { eq } from "drizzle-orm";
 import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
 import { runCodeChecksOnly } from "@/lib/check/run-check";
-import { getApprovedAssetsForOffer, getFixOfferedAssetsForOffer } from "@/lib/queries";
+import {
+  getApprovedAssetsForOffer,
+  getAssetsInProgressForOffer,
+  getFixOfferedAssetsForOffer,
+} from "@/lib/queries";
 import type { Asset, OfferTerms } from "@/lib/types";
-import { reopenForReReview, withdrawOfferedFix, WorkflowError } from "@/lib/workflow";
+import { logEvent, reopenForReReview, withdrawOfferedFix, WorkflowError } from "@/lib/workflow";
 import { describeChanges, offerSummary, parseTerms, type TermKey } from "./terms";
 
 export type OfferSaveResult = {
@@ -12,13 +16,16 @@ export type OfferSaveResult = {
   changes: string[];
   /** The ads that now need re-review. `fixWithdrawn` ones were waiting on an offered fix. */
   reopened: { id: string; title: string; fixWithdrawn: boolean }[];
-  /** Reopened ads whose code checks could not be re-run. */
+  /** Ads still in progress whose code checks ran again. Their state did not change. */
+  rechecked: { id: string; title: string }[];
+  /** Ads in either list whose code checks could not be re-run. */
   uncheckedIds: string[];
 };
 
 /**
  * Saves an offer and sends every ad linked to it that is approved, or has a fix waiting
- * to be accepted, back for re-review. No AI call: only the code checks run again.
+ * to be accepted, back for re-review. Linked ads still in progress keep their state and
+ * are checked against the new terms. No AI call: only the code checks run again.
  */
 export async function saveOffer(input: {
   offerId: string;
@@ -50,7 +57,7 @@ export async function saveOffer(input: {
     return { changes, version };
   });
 
-  const result: OfferSaveResult = { changes: saved.changes, reopened: [], uncheckedIds: [] };
+  const result: OfferSaveResult = { changes: saved.changes, reopened: [], rechecked: [], uncheckedIds: [] };
   if (saved.changes.length === 0) return result;
 
   const changed = saved.changes.join(", ");
@@ -78,17 +85,42 @@ export async function saveOffer(input: {
       throw error;
     }
     result.reopened.push({ id: asset.id, title: asset.title, fixWithdrawn });
+    await recheck(asset.id, versionId);
+  }
+
+  /** False if the checks broke. The offer is saved either way, so carry on with the others. */
+  async function recheck(assetId: string, versionId: string): Promise<boolean> {
     try {
       await runCodeChecksOnly(versionId);
+      return true;
     } catch (error) {
-      // The ad is already back with Compliance, so carry on with the others.
-      console.error(`Code checks failed for ${asset.id} after an offer change`, error);
-      result.uncheckedIds.push(asset.id);
+      console.error(`Code checks failed for ${assetId} after an offer change`, error);
+      result.uncheckedIds.push(assetId);
+      return false;
     }
+  }
+
+  // Ads still in progress go first: a new finding then blocks a plain approval, and one
+  // approved or offered a fix while we work is still caught by the two loops below.
+  for (const asset of await getAssetsInProgressForOffer(input.offerId)) {
+    if (await recheck(asset.id, asset.currentVersionId)) {
+      await logEvent({
+        assetId: asset.id,
+        versionId: asset.currentVersionId,
+        actorId: input.actorId,
+        type: "offer_rechecked",
+        summary: `Offer changed: ${changed}. Code checks re-run.`,
+        detail,
+      });
+    }
+    result.rechecked.push({ id: asset.id, title: asset.title });
   }
 
   // Waiting fixes first: one accepted while we work is then caught as an approved ad.
   for (const asset of await getFixOfferedAssetsForOffer(input.offerId)) await sendBack(asset, true);
   for (const asset of await getApprovedAssetsForOffer(input.offerId)) await sendBack(asset, false);
+  // An ad that moved on and was reopened is listed once, as reopened.
+  result.rechecked = result.rechecked.filter((ad) => !result.reopened.some((other) => other.id === ad.id));
+  result.uncheckedIds = [...new Set(result.uncheckedIds)];
   return result;
 }

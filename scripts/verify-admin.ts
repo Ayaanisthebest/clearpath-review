@@ -141,7 +141,27 @@ async function main() {
   assert.equal((await q.getOffer(offer.id))!.version, offer.version);
   await assert.rejects(saveOffer({ offerId: offer.id, actorId: "u_priya", typed: typed({ apr_min: "30" }) }), WorkflowError);
 
+  const inProgress = await q.getAssetsInProgressForOffer(offer.id);
+  assert(inProgress.some((a) => a.state === "with_compliance" || a.state === "needs_re_review"));
+  const draft = await w.createAsset({
+    actorId: "u_maya", title: "Unchecked draft", product: "personal_loan", channel: "social", audience: "Adults",
+    placement: "Feed", launchDate: "2027-03-01", offerId: offer.id, contentText: "Loans at 7.99%–24.99% APR.",
+  });
+  inProgress.push(draft.asset);
   const saved = await saveOffer({ offerId: offer.id, actorId: "u_priya", typed: typed({ apr_min: "8.49" }) });
+  assert.deepEqual(saved.rechecked.map((a) => a.id).sort(), inProgress.map((a) => a.id).sort());
+  for (const before of inProgress) {
+    const [asset] = await db.select().from(t.assets).where(eq(t.assets.id, before.id));
+    assert.equal(asset.state, before.state, `${before.id}: state changed`);
+    const events = await q.getEventsForAsset(before.id);
+    assert(events.some((e) => e.summary === "Offer changed: APR minimum 7.99% → 8.49%. Code checks re-run."));
+    const text = (await q.getVersion(asset.currentVersionId))!.contentText;
+    const found = await q.getFindingsForVersion(asset.currentVersionId);
+    if (text.includes("7.99%")) assert(found.some((f) => f.ruleId === "OFFER-MATCH"), `${before.id}: not re-checked`);
+  }
+  // A draft the AI never saw must not read as checked.
+  assert.equal((await q.getLatestCheckRun(draft.version.id))!.status, "ai_unavailable");
+  console.log("offer change: in-progress ads re-checked:", saved.rechecked.length);
   assert.deepEqual(saved.changes, ["APR minimum 7.99% → 8.49%"]);
   assert.deepEqual(saved.reopened.map((a) => a.id).sort(), before.map((a) => a.id).sort());
   const after = (await q.getOffer(offer.id))!;

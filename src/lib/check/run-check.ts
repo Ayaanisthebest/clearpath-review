@@ -491,8 +491,9 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
   const earlierAi = (ids: string[] | undefined) => (ids ?? []).filter((id) => !isCodeRule(id));
 
   return save(data, {
-    status: last?.status ?? "ok",
-    statusReason: last?.statusReason ?? null,
+    // A version with no earlier run has never been to the AI, so it must not read as checked.
+    status: last?.status ?? "ai_unavailable",
+    statusReason: last ? last.statusReason : "Only the exact checks have run on this version.",
     model: null, // never a source for the cache
     candidates: code,
     ran,

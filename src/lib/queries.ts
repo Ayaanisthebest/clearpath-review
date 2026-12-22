@@ -458,11 +458,16 @@ export async function getFixOfferedAssetsForOffer(offerId: string): Promise<Asse
   return getAssetsForOfferInState(offerId, "fix_offered");
 }
 
-async function getAssetsForOfferInState(offerId: string, state: AssetState): Promise<Asset[]> {
+/** Linked ads not yet decided or approved. An offer change re-checks them where they are. */
+export async function getAssetsInProgressForOffer(offerId: string): Promise<Asset[]> {
+  return getAssetsForOfferInState(offerId, "draft", "with_compliance", "needs_re_review", "changes_requested");
+}
+
+async function getAssetsForOfferInState(offerId: string, ...states: AssetState[]): Promise<Asset[]> {
   await ensureDb();
   return db
     .select()
     .from(t.assets)
-    .where(and(eq(t.assets.offerId, offerId), eq(t.assets.state, state)))
+    .where(and(eq(t.assets.offerId, offerId), inArray(t.assets.state, states)))
     .orderBy(asc(t.assets.title));
 }

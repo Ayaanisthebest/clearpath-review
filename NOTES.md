@@ -168,7 +168,7 @@ None of these run a check. Call `runCheck(version.id)` after `createAsset`, `cre
 
 - **Memory** (`src/lib/rules/memory.ts`): functions throw `WorkflowError`, check that `createdBy` is a reviewer, and write no events, so the caller logs `rule_added` or `guidance_added` if the ad's history should show it.
 - **Offer summaries** for the loan and card are written from the terms when an offer is saved. Only the mortgage summary is typed by hand.
-- **Offer changes** send back approved ads and ads with a fix waiting (`withdrawOfferedFix`). Ads already `with_compliance`, `needs_re_review` or `changes_requested` are not re-checked: their findings are from before the change.
+- **Offer changes** send back approved ads and ads with a fix waiting (`withdrawOfferedFix`). Linked ads in `draft`, `with_compliance`, `needs_re_review` or `changes_requested` keep their state and have their code checks re-run (`offer_rechecked` event). AI findings are not re-run. A version the AI never saw is recorded as `ai_unavailable`, not as checked.
 - **Dashboard definitions.** Median days and rounds per ad run to each ad's first approval; a round is one reviewer decision. Issues fixed before review counts findings fixed before the first submission. Queue means `with_compliance` and `needs_re_review`. Time split runs from state events, including time still running.
 - **Rulebook for submitters** is read-only and does not name the ad a rule came from, which may be another partner's.
 - **Guidance on a code-checked rule** is shown on that rule's finding cards (submitter and reviewer) for findings raised after the note was saved. It never changes what is flagged. Guidance on an AI-checked rule goes to the model, as before.

@@ -19,6 +19,11 @@ function ResultLine({ state }: { state: OfferFormState }) {
   if (result.changes.length === 0) return <p className="text-sm text-muted">Nothing changed.</p>;
   const n = result.reopened.length;
   const withdrawn = result.reopened.filter((ad) => ad.fixWithdrawn).length;
+  const also = result.rechecked.length;
+  const unchecked = (id: string) =>
+    result.uncheckedIds.includes(id) ? (
+      <span className="text-muted"> (exact checks could not re-run; check it by hand)</span>
+    ) : null;
   return (
     <div className="rounded-md border border-positive-line bg-positive-soft px-3 py-3 text-sm">
       <p className="font-medium text-ink">
@@ -34,12 +39,27 @@ function ResultLine({ state }: { state: OfferFormState }) {
                 {ad.title}
               </Link>
               {ad.fixWithdrawn ? <span className="text-muted"> (waiting fix withdrawn)</span> : null}
-              {result.uncheckedIds.includes(ad.id) ? (
-                <span className="text-muted"> (exact checks could not re-run; check it by hand)</span>
-              ) : null}
+              {unchecked(ad.id)}
             </li>
           ))}
         </ul>
+      ) : null}
+      {also > 0 ? (
+        <>
+          <p className="mt-3 font-medium text-ink">
+            Also re-checked: {also} {also === 1 ? "ad" : "ads"} still in progress
+          </p>
+          <ul className="mt-1 list-disc pl-5">
+            {result.rechecked.map((ad) => (
+              <li key={ad.id}>
+                <Link href={`/review/${ad.id}`} className="text-accent underline">
+                  {ad.title}
+                </Link>
+                {unchecked(ad.id)}
+              </li>
+            ))}
+          </ul>
+        </>
       ) : null}
     </div>
   );
@@ -85,7 +105,7 @@ export function OfferForm({ offer }: { offer: Offer }) {
               />
             </Field>
           ) : null}
-          <p className="text-sm text-muted">Saving sends every approved ad linked to this offer back for re-review, and withdraws any fix still waiting to be accepted.</p>
+          <p className="text-sm text-muted">Saving sends every approved ad linked to this offer back for re-review, withdraws any fix still waiting to be accepted, and re-runs the exact checks on linked ads still in progress.</p>
           <SubmitButton pendingLabel="Saving and re-checking…">Save offer</SubmitButton>
         </form>
       </details>
