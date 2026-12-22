@@ -44,7 +44,7 @@ import { DISGUISE_REASON, isCodeRule, runCodeRules } from "./code-rules";
 import { codeCheckFix, describeFinding, markCheckRunning } from "./fix-check";
 import { takeAiCheck } from "./limits";
 import { withoutInventedFacts } from "./facts";
-import { findQuote, quotesOverlap } from "./text";
+import { findQuote, identicalFinding, NOT_REDETECTED, quotesOverlap, stillContains, wordsKey } from "./text";
 import { INJECTION_RULE_ID, injectionFinding, verifyFindings } from "./verify";
 
 export type CheckOptions = {
@@ -345,7 +345,7 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
       !exact && input.candidates.filter(sameRule).length === 1 && previous.filter(sameRule).length === 1
         ? earlier.find((f) => sameRule(f) && f.status !== "dismissed")
         : undefined;
-    const before = exact ?? reworded;
+    const before = earlier.find((f) => f.ruleId === candidate.ruleId && identicalFinding(f, candidate)) ?? exact ?? reworded;
     if (before) carried.add(before.id);
     if (same) {
       unmatched.delete(same);
@@ -363,7 +363,8 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
         .where(eq(t.findings.id, same.id));
       continue;
     }
-    const dismissed = before?.status === "dismissed" ? before : null;
+    // A decision only follows the very same words: one on "5.99%" says nothing about "15.99%".
+    const dismissed = before?.status === "dismissed" && identicalFinding(before, candidate) ? before : null;
     fresh.push({
       id: nanoid(12),
       assetId: asset.id,
@@ -383,6 +384,8 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
   // those of rules that stopped applying when the ad's use changed.
   for (const old of unmatched) {
     const applies = data.rules.some((rule) => rule.id === old.ruleId);
+    // One carried over because its words are still there waits for the reviewer.
+    if (applies && old.reason.startsWith(NOT_REDETECTED) && stillContains(content, old.quote)) continue;
     if (old.status === "open" && old.origin !== "reviewer" && (rechecked(old, input) || !applies)) {
       await tx.delete(t.findings).where(eq(t.findings.id, old.id));
     }
@@ -393,23 +396,29 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
   for (const old of previous) {
     if (carried.has(old.id) || old.status === "fixed_by_submitter") continue;
     if (existing.some((f) => f.carriedFromFindingId === old.id || matches(f, old))) continue;
-    const stillThere = !old.quote || findQuote(content, old.quote) !== null;
+    // Fixed means the words are gone. A missing statement has no words, so its check decides.
+    const wordsRemain = old.quote !== "" && stillContains(content, old.quote);
     // A check can't clear a rule it did not run, or a reviewer's own judgement on words still in the ad.
     const applies = data.rules.some((rule) => rule.id === old.ruleId);
-    const unconfirmed =
-      applies && stillThere && (!rechecked(old, input) || (old.origin === "reviewer" && old.quote !== ""));
-    if (unconfirmed) {
+    const notRun = !rechecked(old, input) || (old.origin === "reviewer" && old.quote !== "");
+    const unconfirmed = applies && (old.quote === "" || wordsRemain) && notRun;
+    // The model may simply have missed it this time, so it stays in front of the reviewer.
+    const missed = applies && wordsRemain && !notRun && old.origin === "ai" && old.status !== "dismissed";
+    if (unconfirmed || missed) {
+      const range = old.quote ? findQuote(content, old.quote) ?? findQuote(content, wordsKey(old.quote)) : null;
       fresh.push({
         ...old,
         id: nanoid(12),
         versionId: version.id,
         checkRunId: runId,
+        quote: range ? content.slice(range[0], range[1]) : old.quote,
+        reason: missed && !old.reason.startsWith(NOT_REDETECTED) ? `${NOT_REDETECTED} ${old.reason}` : old.reason,
         status: old.status === "dismissed" ? "dismissed" : "open",
         carriedFromFindingId: old.id,
         createdAt: now,
         ...(old.status === "dismissed" ? {} : { resolvedBy: null, resolvedAt: null }),
       });
-    } else if (old.status !== "dismissed") {
+    } else if (old.status !== "dismissed" && !wordsRemain) {
       await tx
         .update(t.findings)
         .set({ status: "fixed_by_submitter", resolvedBy: version.authorId, resolvedAt: now })

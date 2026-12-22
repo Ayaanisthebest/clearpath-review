@@ -10,7 +10,8 @@ import {
 } from "@/lib/queries";
 import { ruleOutcomes } from "@/lib/check/checkers";
 import { ruleApplies } from "@/lib/rules/select-rules";
-import { locateQuote, sameQuote } from "./text";
+import { identicalFinding, stillContains } from "@/lib/check/text";
+import { sameQuote } from "./text";
 import type { FindingView, ReReview, RuleOption } from "./types";
 
 /** Server only: shapes what the review screen needs. */
@@ -105,6 +106,7 @@ export async function getReReview(
     } else {
       stillOpen.push(finding.id);
     }
+    if (!identicalFinding(before, finding)) continue;
     if (before.status === "agreed" && finding.status === "open") history.set(finding.id, "You agreed with this last time.");
     if (before.status === "dismissed") history.set(finding.id, "Dismissed at the last review.");
   }
@@ -113,14 +115,14 @@ export async function getReReview(
   const unconfirmed: FindingView[] = [];
   for (const old of sameVersion ? [] : previous) {
     if (matched.has(old.id) || old.status === "dismissed") continue;
-    const wordsRemain = !old.quote || locateQuote(currentVersion.contentText, old.quote) !== null;
-    // A check can only confirm a fix for a rule it ran again. A reviewer's own judgement it can't confirm.
+    // "Fixed" only when the words are gone. A missing statement is fixed if its check ran again.
     const rechecked =
       old.origin !== "reviewer" &&
       latestCheckRun !== null &&
       latestCheckRun.ruleIdsChecked.includes(old.ruleId) &&
       (old.origin === "code" || latestCheckRun.status === "ok");
-    (wordsRemain && !rechecked ? unconfirmed : fixed).push(toView(old));
+    const isFixed = old.quote ? !stillContains(currentVersion.contentText, old.quote) : rechecked;
+    (isFixed ? fixed : unconfirmed).push(toView(old));
   }
 
   const reopened = events.find((event) => event.type === "reopened" && event.createdAt > reviewedAt);

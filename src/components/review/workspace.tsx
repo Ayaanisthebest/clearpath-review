@@ -236,7 +236,9 @@ export function ReviewWorkspace({
                     footer={
                       <div className="mt-3 space-y-2 border-t border-line pt-3">
                         <p className="text-medium">
-                          Not flagged again, but no check can confirm it is fixed. Add it again if it still applies.
+                          {finding.quote
+                            ? "Not re-detected, words still present: reviewer to confirm. Add it again if it still applies."
+                            : "Not checked again: reviewer to confirm. Add it again if it still applies."}
                         </p>
                         {reviewable ? (
                           <Button

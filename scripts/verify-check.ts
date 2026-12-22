@@ -363,6 +363,30 @@ async function main() {
   }
   ok("carry-over: a reworded quote with the same problem is not counted as fixed");
 
+  // A decision follows identical words only, and words still in the ad are never "fixed"
+  for (const [before, after] of [["5.99%", "15.99%"], ["$500", "$50000"]] as const) {
+    const { asset, version } = await create(`Save ${before} with us today.`);
+    await runCheck(version.id, { ip: "w3", client: fake({ findings: [finding("UDAAP-MISLEADING-SAVINGS", before)] }) });
+    await db.update(t.findings).set({ status: "dismissed", dismissReason: "Fine", resolvedBy: "u_priya" }).where(eq(t.findings.versionId, version.id));
+    const next = await w.createVersion({ assetId: asset.id, actorId: "u_maya", contentText: `Save ${after} with us today.` });
+    await runCheck(next.version.id, { ip: "w3", client: fake({ findings: [finding("UDAAP-MISLEADING-SAVINGS", after)] }) });
+    const carried = (await q.getFindingsForVersion(next.version.id)).find((f) => f.ruleId === "UDAAP-MISLEADING-SAVINGS")!;
+    assert.equal(carried.status, "open", `a dismissal on ${before} must not carry to ${after}`);
+  }
+  {
+    const { asset, version } = await create("No hidden fees, ever. Apply today.");
+    await runCheck(version.id, { ip: "w4", client: fake({ findings: [finding("UDAAP-NO-FEES", "No hidden fees, ever.")] }) });
+    const next = await w.createVersion({ assetId: asset.id, actorId: "u_maya", contentText: "No hidden fees, ever! Apply today." });
+    await runCheck(next.version.id, { ip: "w4", client: fake({}) });
+    const old = (await q.getFindingsForVersion(version.id)).find((f) => f.ruleId === "UDAAP-NO-FEES")!;
+    assert.notEqual(old.status, "fixed_by_submitter");
+    const kept = async () => (await open(next.version.id)).filter((f) => f.ruleId === "UDAAP-NO-FEES");
+    assert.match((await kept())[0].reason, /^Not re-detected, words still present/);
+    await runCheck(next.version.id, { ip: "w4", client: fake({}) });
+    assert.equal((await kept()).length, 1, "checking again keeps it");
+  }
+  ok("re-review: dismissals follow identical words only; words still present are never fixed");
+
   // Cache
   {
     const text = "A ClearPath loan can help you plan your next project with confidence.";

@@ -207,3 +207,14 @@ export function applyFix(text: string, quote: string, fix: string): string | nul
   }
   return text.slice(0, start) + replacement + text.slice(end);
 }
+
+export const NOT_REDETECTED = "Not re-detected, words still present: reviewer to confirm.";
+
+/** The same words, figure for figure. With no words quoted, the same thing missing. */
+export function identicalFinding(
+  a: { quote: string; missingElement?: string | null },
+  b: { quote: string; missingElement?: string | null },
+): boolean {
+  if (wordsKey(a.quote) !== wordsKey(b.quote)) return false;
+  return a.quote !== "" || (a.missingElement ?? "") === (b.missingElement ?? "");
+}
