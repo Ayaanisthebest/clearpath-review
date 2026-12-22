@@ -20,6 +20,11 @@ const UDAAP_STATUS =
 export type SeedRule = Omit<NewRule, "active" | "createdAt"> & {
   sourceUrl: string | null;
   statusNote: string | null;
+  /**
+   * For a rule with a code check: true when it is about claims or wording, so the AI reads
+   * it too. Rules that only look for a figure or a required statement stay code only.
+   */
+  aiAlso?: boolean;
 };
 
 const regulation = {
@@ -36,6 +41,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "REGZ-APR-TERM",
+    aiAlso: false,
     name: "Rates must be called APR",
     description:
       "When an ad states an interest rate, it has to be the annual percentage rate and has to use that name.",
@@ -54,6 +60,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "REGZ-CLOSED-TRIGGER",
+    aiAlso: false,
     name: "Payment claims need the APR and repayment terms",
     description:
       "Stating a payment amount, the number of payments or the repayment period triggers a duty to state the full repayment terms and the APR.",
@@ -73,6 +80,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "REGZ-OPEN-TRIGGER",
+    aiAlso: false,
     name: "Card cost claims need the APR",
     description:
       'Mentioning a card cost, even a negative one such as "no annual fee", triggers a duty to state the APR and other key costs.',
@@ -92,6 +100,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "REGZ-INTRO-RATE",
+    aiAlso: false,
     name: "Intro rates need an end date and the rate that follows",
     description:
       "A promotional card rate must be labelled as introductory, and the ad must say when it ends and what the APR is afterwards, close to the first mention.",
@@ -111,6 +120,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "UDAAP-GUARANTEED",
+    aiAlso: true,
     name: "No guaranteed approval claims",
     description:
       'Claims such as "guaranteed approval" or "no credit check" are deceptive unless they are literally true for everyone.',
@@ -129,6 +139,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "UDAAP-PREAPPROVED",
+    aiAlso: true,
     name: '"Pre-approved" needs a real firm offer',
     description:
       'Telling people they are "pre-approved" implies a firm offer of credit. Without one, it is misleading.',
@@ -147,6 +158,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "MORT-PREQUAL-WORDING",
+    aiAlso: true,
     name: "Prequalification is not approval",
     description:
       'A mortgage prequalification is only an estimate. Calling it "pre-approval" suggests a credit decision that has not been made.',
@@ -166,6 +178,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "MORT-NMLS",
+    aiAlso: false,
     name: "Mortgage ads must show an NMLS ID",
     description:
       "Several states require the licence number from the Nationwide Multistate Licensing System in every mortgage ad.",
@@ -184,6 +197,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "MORT-EHL",
+    aiAlso: false,
     name: "Mortgage ads need an Equal Housing statement",
     description: "Home loan ads carry the Equal Housing Lender or Equal Housing Opportunity statement.",
     requirement: 'The ad includes "Equal Housing Lender" or "Equal Housing Opportunity".',
@@ -202,6 +216,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: ["email"],
     id: "EMAIL-CANSPAM",
+    aiAlso: false,
     name: "Marketing emails need an opt-out and a postal address",
     description:
       "Every marketing email must let people unsubscribe and must show a valid physical postal address.",
@@ -221,6 +236,7 @@ export const SEED_RULES: SeedRule[] = [
     channels: [],
     appliesToSource: "affiliate",
     id: "AFF-DISCLOSURE",
+    aiAlso: false,
     name: "Affiliates must disclose that they are paid",
     description:
       "An affiliate that earns money from a recommendation has to say so clearly, near the recommendation.",
@@ -241,6 +257,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "OFFER-MATCH",
+    aiAlso: false,
     name: "Figures must match the current offer",
     description:
       "An ad may only state credit terms that ClearPath actually offers. Rates and fees are compared with the linked offer.",
@@ -258,6 +275,7 @@ export const SEED_RULES: SeedRule[] = [
     ...regulation,
     channels: [],
     id: "FDIC-MISUSE",
+    aiAlso: true,
     name: "Loans and cards are not FDIC insured",
     description:
       "Deposit insurance does not apply to loans or credit cards, so FDIC wording in these ads is misleading.",

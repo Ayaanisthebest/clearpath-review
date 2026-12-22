@@ -153,6 +153,7 @@ export default async function ReviewPage({
         reReview={comparison?.reReview ?? null}
         rules={choices.options}
         passed={choices.passed}
+        notFullyChecked={choices.notFullyChecked}
         reviewable={reviewable}
       />
     </div>

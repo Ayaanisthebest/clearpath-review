@@ -9,8 +9,16 @@ export type Verified = {
   droppedDuplicate: number;
 };
 
-const sameProblem = (a: CandidateFinding, b: CandidateFinding) =>
-  a.ruleId === b.ruleId && (!a.quote || !b.quote || quotesOverlap(a.quote, b.quote));
+/** True when two quotes cover some of the same characters of the ad. */
+function overlapInAd(content: string, a: string, b: string): boolean {
+  const x = findQuote(content, a);
+  const y = findQuote(content, b);
+  return x !== null && y !== null && x[0] < y[1] && y[0] < x[1];
+}
+
+const sameProblem = (a: CandidateFinding, b: CandidateFinding, content: string) =>
+  a.ruleId === b.ruleId &&
+  (!a.quote || !b.quote || quotesOverlap(a.quote, b.quote) || overlapInAd(content, a.quote, b.quote));
 
 /**
  * Keeps only findings for supplied rules, with a quote that is really in the ad (or no
@@ -48,7 +56,7 @@ export function verifyFindings(
       reason: item.reason.trim(),
       suggestedFix: item.suggested_fix?.trim() || null,
     };
-    if ([...codeFindings, ...out.findings].some((other) => sameProblem(finding, other))) {
+    if ([...codeFindings, ...out.findings].some((other) => sameProblem(finding, other, content))) {
       out.droppedDuplicate++;
       continue;
     }

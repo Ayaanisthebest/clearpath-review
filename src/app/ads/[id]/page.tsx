@@ -11,6 +11,7 @@ import { db, ensureDb } from "@/db";
 import * as t from "@/db/schema";
 import { DEFAULT_PLACEMENT } from "@/app/submit/defaults";
 import { canAccessAsset } from "@/lib/access";
+import { ruleOutcomes } from "@/lib/check/checkers";
 import { CHANNEL_LABELS, formatLaunch, getExpiryNotice, PRODUCT_LABELS } from "@/lib/labels";
 import { getAssetDetail, getEventsForAsset, getOffers, getVersionsForAsset } from "@/lib/queries";
 import { ruleApplies } from "@/lib/rules/select-rules";
@@ -61,10 +62,12 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
       leftForReviewer: left.has(f.id),
       guidance: f.guidance,
     }));
-  const passedIds = new Set(latestCheckRun?.passedRuleIds);
-  const passed = rules
-    .filter((rule) => passedIds.has(rule.id))
-    .map((rule) => ({ id: rule.id, name: rule.name, citation: rule.sourceCitation }));
+  const outcomes = ruleOutcomes(
+    latestCheckRun,
+    rules.filter((rule) => ruleApplies(rule, asset)),
+    new Set(findings.map((f) => detail.findings.find((d) => d.id === f.id)!.ruleId)),
+  );
+  const listed = (list: typeof rules) => list.map(({ id, name, sourceCitation }) => ({ id, name, citation: sourceCitation }));
   const fixedCount = events
     .filter((e) => e.type === "finding_fixed" && e.versionId === currentVersion.id)
     .reduce((sum, e) => sum + ((e.detail.findingIds as string[] | undefined)?.length ?? 0), 0);
@@ -114,7 +117,8 @@ export default async function AdPage({ params }: { params: Promise<{ id: string 
                     : null
                 }
                 findings={findings}
-                passed={passed}
+                passed={listed(outcomes.passed)}
+                notFullyChecked={listed(outcomes.notFullyChecked)}
                 check={
                   latestCheckRun
                     ? {

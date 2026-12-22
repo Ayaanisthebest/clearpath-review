@@ -46,7 +46,7 @@ export function defaultProvider(): AiProvider | null {
 }
 
 /** Change this when the prompt or schema changes, so cached results are not reused. */
-export const PROMPT_VERSION = 1;
+export const PROMPT_VERSION = 2;
 
 // Property order matters: the docs advise against ending an array item on long free text.
 const findingSchema = z.object({
@@ -96,9 +96,11 @@ How to assess:
 - Check the ad against each supplied rule, and only against those rules. Apply a rule's guidance entries: they record how the compliance team reads it.
 - Report a finding only when the ad really breaks the rule. An ad that meets every rule gets an empty findings list.
 - rule_id is the id of a supplied rule, copied exactly.
+- File each problem under the single most specific rule, and report a claim once. Never report the same words under two rules. A promise or suggestion of approval belongs to the rule about approval claims, not to a fair lending or discrimination rule, which is only for wording about protected groups.
+- Judge meaning, not only set phrases: "your approval is a sure thing" is a guaranteed approval claim. A statement that denies the claim ("approval is not guaranteed") is not a breach.
 - quote is copied word for word from the ad, the shortest passage that shows the problem. Use "" only when the problem is that something is absent, and then name it in missing_element.
 - reason is one plain sentence that a marketer can understand.
-- suggested_fix is replacement wording for the quote, or wording to add when quote is "". It must be usable as ad copy as it stands. Use figures only from the offer terms; never invent rates, fees, dates or licence numbers. Use null if you cannot write a safe fix.
+- suggested_fix is replacement wording for the quote, or wording to add when quote is "". It must be usable as ad copy as it stands. A fix may only remove or soften words, or add a disclosure using figures given in offer_terms. Never add a fact of your own: no rates, fees, amounts, dates, deadlines, comparisons, surveys, sources, licence numbers, addresses or claims such as "fixed". Figures and names in the rules' examples are illustrations, not facts about this ad. If a correct fix needs a fact you do not have, set suggested_fix to null and end reason with "Needs a fact only you have: " and what is missing.
 - One finding per problem.
 
 Set assessable to false, with a short not_assessable_reason, if this is not a marketing asset for a lending or credit product like ClearPath's, or if it cannot be read. When a file is attached, put all the text in it into extracted_text in reading order; otherwise leave extracted_text as "".`;

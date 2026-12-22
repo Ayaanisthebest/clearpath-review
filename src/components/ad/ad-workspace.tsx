@@ -28,6 +28,7 @@ export type WorkspaceProps = {
   file: { mime: string; url: string } | null;
   findings: FindingCardData[];
   passed: PassedRule[];
+  notFullyChecked: PassedRule[];
   check: { status: CheckStatus; reason: string | null; ruleCount: number } | null;
   /** How many rules a new check would run. */
   ruleCount: number;
@@ -385,7 +386,7 @@ export function AdWorkspace(props: WorkspaceProps) {
               </ul>
             </details>
           ) : null}
-          <PassedChecks rules={props.passed} />
+          <PassedChecks rules={props.passed} notFullyChecked={props.notFullyChecked} />
         </div>
       </div>
     </div>

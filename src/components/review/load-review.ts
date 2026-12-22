@@ -8,6 +8,7 @@ import {
   type AssetDetail,
   type FindingWithRule,
 } from "@/lib/queries";
+import { ruleOutcomes } from "@/lib/check/checkers";
 import { ruleApplies } from "@/lib/rules/select-rules";
 import { locateQuote, sameQuote } from "./text";
 import type { FindingView, ReReview, RuleOption } from "./types";
@@ -37,13 +38,18 @@ export function toView(finding: FindingWithRule, history: string | null = null):
   };
 }
 
-/** Active rules for this ad, and the names of the ones its check passed. */
-export async function getRuleChoices(detail: AssetDetail): Promise<{ options: RuleOption[]; passed: string[] }> {
+/** Active rules for this ad, with the names of those its check passed and could not fully check. */
+export async function getRuleChoices(
+  detail: AssetDetail,
+): Promise<{ options: RuleOption[]; passed: string[]; notFullyChecked: string[] }> {
   const rules = await db.select().from(t.rules).orderBy(asc(t.rules.name));
-  const passedIds = new Set(detail.latestCheckRun?.passedRuleIds ?? []);
+  const applicable = rules.filter((rule) => ruleApplies(rule, detail.asset));
+  const flagged = new Set(detail.findings.filter((f) => f.status !== "fixed_by_submitter").map((f) => f.ruleId));
+  const outcomes = ruleOutcomes(detail.latestCheckRun, applicable, flagged);
   return {
-    options: rules.filter((rule) => ruleApplies(rule, detail.asset)).map(({ id, name, type }) => ({ id, name, type })),
-    passed: rules.filter((rule) => passedIds.has(rule.id)).map((rule) => rule.name),
+    options: applicable.map(({ id, name, type }) => ({ id, name, type })),
+    passed: outcomes.passed.map((rule) => rule.name),
+    notFullyChecked: outcomes.notFullyChecked.map((rule) => rule.name),
   };
 }
 

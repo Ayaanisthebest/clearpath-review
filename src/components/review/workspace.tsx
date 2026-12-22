@@ -20,6 +20,7 @@ export function ReviewWorkspace({
   reReview,
   rules,
   passed,
+  notFullyChecked,
   reviewable,
 }: {
   assetId: string;
@@ -30,6 +31,7 @@ export function ReviewWorkspace({
   reReview: ReReview | null;
   rules: RuleOption[];
   passed: string[];
+  notFullyChecked: string[];
   reviewable: boolean;
 }) {
   const [changesOnly, setChangesOnly] = useState(true);
@@ -253,6 +255,16 @@ export function ReviewWorkspace({
               </Group>
             );
           })}
+          {notFullyChecked.length > 0 ? (
+            <details className="rounded-lg border border-medium-line bg-medium-soft px-4 py-3 text-sm">
+              <summary className="font-medium">Not fully checked ({notFullyChecked.length})</summary>
+              <ul className="mt-2 list-disc space-y-1 pl-5">
+                {notFullyChecked.map((name) => (
+                  <li key={name}>{name}</li>
+                ))}
+              </ul>
+            </details>
+          ) : null}
           {passed.length > 0 ? (
             <details className="rounded-lg border border-line bg-surface px-4 py-3 text-sm">
               <summary className="font-medium">Passed checks ({passed.length})</summary>

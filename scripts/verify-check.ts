@@ -420,6 +420,28 @@ async function main() {
   }
   ok("rate limit per visitor");
 
+  // Wording rules go to the model too, and never pass on a pattern alone
+  {
+    const L1 = "Everybody gets a yes at ClearPath. Your approval is a sure thing, whatever your credit looks like.";
+    const down = await create(L1);
+    const offline = await runCheck(down.version.id, { client: null });
+    assert(!offline.passedRuleIds.includes("UDAAP-GUARANTEED"), "not passed without the AI");
+    assert(!offline.ruleIdsChecked.includes("UDAAP-GUARANTEED"));
+    assert(offline.passedRuleIds.includes("REGZ-APR-TERM"), "a mechanical rule can pass on code alone");
+
+    calls = [];
+    const up = await create(`${L1} Guaranteed approval!`);
+    await runCheck(up.version.id, {
+      ip: "w",
+      client: fake({ findings: [finding("UDAAP-GUARANTEED", "Your approval is a sure thing"), finding("UDAAP-GUARANTEED", "approval!")] }),
+    });
+    const sent = JSON.stringify(calls[0]);
+    assert(sent.includes("UDAAP-GUARANTEED") && sent.includes("FDIC-MISUSE") && !sent.includes("REGZ-APR-TERM"));
+    const found = (await open(up.version.id)).filter((f) => f.ruleId === "UDAAP-GUARANTEED");
+    assert.equal(found.filter((f) => f.quote.includes("approval!")).length, 1, "the AI repeat of a code finding is dropped");
+  }
+  ok("wording rules: sent to the AI, merged with code findings, not passed without it");
+
   // PDF page counting
   const page = "<< /Type /Page >>";
   assert.equal(countPdfPages(Buffer.from(`%PDF-1.4\n<< /Type /Pages /Count 1 >> ${page}`)), 1);

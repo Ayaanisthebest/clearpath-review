@@ -5,6 +5,7 @@ import { Badge, SeverityBadge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ensureDb } from "@/db";
+import { checkedByBoth } from "@/lib/check/checkers";
 import { CHANNEL_LABELS, CHECK_KIND_LABELS, formatDate, PRODUCT_LABELS, RULE_TYPE_LABELS } from "@/lib/labels";
 import { getRulesWithUsage, type GuidanceEntry, type RuleWithUsage } from "@/lib/queries";
 import { getCurrentUser } from "@/lib/session";
@@ -91,7 +92,7 @@ function RuleRow({ rule, canEdit }: { rule: RuleWithUsage; canEdit: boolean }) {
             <h3 className="text-base font-semibold text-ink">{rule.name}</h3>
             <div className="mt-1.5 flex flex-wrap gap-2">
               <SeverityBadge severity={rule.severity} />
-              <Badge>{CHECK_KIND_LABELS[rule.checkKind]}</Badge>
+              <Badge>{checkedByBoth(rule.id) ? "Checked by code and AI" : CHECK_KIND_LABELS[rule.checkKind]}</Badge>
               {rule.type === "regulation" ? null : <Badge tone="accent">{RULE_TYPE_LABELS[rule.type]}</Badge>}
             </div>
           </div>

@@ -39,6 +39,7 @@ import {
   type AiProvider,
   type CallLimits,
 } from "./ai-check";
+import { needsAi, sentToAi } from "./checkers";
 import { isCodeRule, runCodeRules } from "./code-rules";
 import { takeAiCheck } from "./limits";
 import { findQuote, quotesOverlap } from "./text";
@@ -157,13 +158,14 @@ async function askAi(data: Loaded, options: CheckOptions): Promise<AiOutcome> {
     audience: asset.audience,
     offer: offer?.terms ?? null,
     rules: rules
-      .filter((rule) => !isCodeRule(rule.id))
+      .filter((rule) => sentToAi(rule.id))
       .map((rule) => ({
         id: rule.id,
         name: rule.name,
         requirement: rule.requirement,
         bad_example: rule.badExample,
-        good_example: rule.goodExample,
+        // Figures in examples were being copied into fixes, so they are blanked.
+        good_example: rule.goodExample.replace(/\$?\d[\d,.]*%?/g, "[figure]"),
         guidance: guidance.filter((g) => g.ruleId === rule.id).map((g) => g.text),
       })),
     text: version.contentText,
@@ -208,10 +210,11 @@ type Save = {
   statusReason: string | null;
   model: string | null;
   candidates: CandidateFinding[];
-  /** Rules whose check actually ran this time. Only these can be found fixed. */
-  ran: Set<string>;
+  /** Rules each checker actually ran this time. A finding is only cleared by its own checker. */
+  codeRan: Set<string>;
+  aiRan: Set<string>;
+  /** Rules on which every assigned checker has run. Only these can pass. */
   checkedIds: string[];
-  passedFrom: Set<string>;
   injectionSuspected: boolean;
   startedAt: number;
   detail: Record<string, unknown>;
@@ -251,7 +254,7 @@ async function save(data: Loaded, input: Save): Promise<CheckRun> {
 
     const current = await tx.select().from(t.findings).where(eq(t.findings.versionId, version.id));
     const flagged = new Set(current.filter((f) => f.status !== "fixed_by_submitter").map((f) => f.ruleId));
-    const passed = input.checkedIds.filter((id) => input.passedFrom.has(id) && !flagged.has(id));
+    const passed = input.checkedIds.filter((id) => !flagged.has(id));
     const [updatedRun] = await tx
       .update(t.checkRuns)
       .set({ passedRuleIds: passed })
@@ -312,6 +315,10 @@ async function previousFindings(executor: Executor, version: AssetVersion): Prom
   return executor.select().from(t.findings).where(eq(t.findings.versionId, previous.id));
 }
 
+/** Whether the checker that raised a finding looked for it again. */
+const rechecked = (finding: Finding, input: Save) =>
+  (finding.origin === "ai" ? input.aiRan : input.codeRan).has(finding.ruleId);
+
 async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: string, input: Save) {
   const { asset, version } = data;
   const existing = await tx.select().from(t.findings).where(eq(t.findings.versionId, version.id));
@@ -370,7 +377,7 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
   // those of rules that stopped applying when the ad's use changed.
   for (const old of unmatched) {
     const applies = data.rules.some((rule) => rule.id === old.ruleId);
-    if (old.status === "open" && old.origin !== "reviewer" && (input.ran.has(old.ruleId) || !applies)) {
+    if (old.status === "open" && old.origin !== "reviewer" && (rechecked(old, input) || !applies)) {
       await tx.delete(t.findings).where(eq(t.findings.id, old.id));
     }
   }
@@ -384,7 +391,7 @@ async function mergeFindings(tx: Tx, data: Loaded, runId: string, content: strin
     // A check can't clear a rule it did not run, or a reviewer's own judgement on words still in the ad.
     const applies = data.rules.some((rule) => rule.id === old.ruleId);
     const unconfirmed =
-      applies && stillThere && (!input.ran.has(old.ruleId) || (old.origin === "reviewer" && old.quote !== ""));
+      applies && stillThere && (!rechecked(old, input) || (old.origin === "reviewer" && old.quote !== ""));
     if (unconfirmed) {
       fresh.push({
         ...old,
@@ -435,17 +442,17 @@ export async function runCheck(versionId: string, options: CheckOptions = {}): P
   const code = codeFindings(data, readable);
   const candidates = [...code];
   const allIds = rules.map((rule) => rule.id);
-  const codeIds = allIds.filter(isCodeRule);
   // With no readable text the code checks did not look at anything.
-  const ran = new Set(readable.trim() ? codeIds : []);
+  const codeRan = new Set(readable.trim() ? allIds.filter(isCodeRule) : []);
+  const aiRan = new Set(ai.status === "ok" ? allIds.filter(needsAi) : []);
+  const checkedIds = allIds.filter((id) => (!isCodeRule(id) || codeRan.has(id)) && (!needsAi(id) || aiRan.has(id)));
   let injected = code.some((f) => f.ruleId === INJECTION_RULE_ID);
   let detail: Record<string, unknown> = {};
 
   if (ai.status !== "ai_unavailable") {
-    const supplied = rules.filter((rule) => !isCodeRule(rule.id));
+    const supplied = rules.filter((rule) => sentToAi(rule.id));
     const verified = verifyFindings(ai.result.findings, supplied, readable, code);
     candidates.push(...verified.findings);
-    if (ai.status === "ok") for (const rule of supplied) ran.add(rule.id);
     if (ai.result.injection_suspected) {
       injected = true;
       const extra = injectionFinding(ai.result.injection_quote, readable, code);
@@ -472,9 +479,9 @@ export async function runCheck(versionId: string, options: CheckOptions = {}): P
           : null,
     model: ai.status === "ai_unavailable" ? null : ai.model,
     candidates,
-    ran,
-    checkedIds: ai.status === "ok" ? allIds : [...ran],
-    passedFrom: ran,
+    codeRan,
+    aiRan,
+    checkedIds,
     injectionSuspected: injected,
     startedAt,
     detail,
@@ -497,9 +504,10 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     .limit(1);
 
   const code = codeFindings(data, data.version.contentText);
-  const codeIds = data.rules.map((rule) => rule.id).filter(isCodeRule);
-  const ran = new Set(data.version.contentText.trim() ? codeIds : []);
-  const earlierAi = (ids: string[] | undefined) => (ids ?? []).filter((id) => !isCodeRule(id));
+  const allIds = data.rules.map((rule) => rule.id);
+  const codeRan = new Set(data.version.contentText.trim() ? allIds.filter(isCodeRule) : []);
+  // The AI's part of an earlier run on this version still holds: the text is the same.
+  const earlierAi = new Set(last?.status === "ok" ? last.ruleIdsChecked : []);
 
   return save(data, {
     // A version with no earlier run has never been to the AI, so it must not read as checked.
@@ -507,9 +515,9 @@ export async function runCodeChecksOnly(versionId: string): Promise<CheckRun> {
     statusReason: last ? last.statusReason : "Only the exact checks have run on this version.",
     model: null, // never a source for the cache
     candidates: code,
-    ran,
-    checkedIds: [...ran, ...earlierAi(last?.ruleIdsChecked)],
-    passedFrom: new Set([...ran, ...earlierAi(last?.passedRuleIds)]),
+    codeRan,
+    aiRan: new Set(),
+    checkedIds: allIds.filter((id) => (!isCodeRule(id) || codeRan.has(id)) && (!needsAi(id) || earlierAi.has(id))),
     injectionSuspected: code.some((f) => f.ruleId === INJECTION_RULE_ID) || (last?.injectionSuspected ?? false),
     startedAt,
     detail: { codeOnly: true },
